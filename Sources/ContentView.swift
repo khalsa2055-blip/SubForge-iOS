@@ -33,15 +33,7 @@ struct ContentView: View {
                 }
                 .disabled(model.isWorking)
                 .padding(.horizontal)
-                .fileImporter(
-                    isPresented: $showingImporter,
-                    // Accept Files providers with varied video type declarations.
-                    // The view model validates that the selected item contains video.
-                    allowedContentTypes: [.item],
-                    allowsMultipleSelection: false
-                ) { result in
-                    model.handleImport(result)
-                }
+
 
                 if let name = model.videoName {
                     Label(name, systemImage: "video")
@@ -115,6 +107,18 @@ struct ContentView: View {
             } message: {
                 Text(model.errorMessage ?? "")
             }
+            // Attach the document picker to the root container, not the button.
+            .fileImporter(
+                isPresented: $showingImporter,
+                allowedContentTypes: [.item],
+                allowsMultipleSelection: false,
+                onCompletion: { result in
+                    model.handleImport(result)
+                },
+                onCancellation: {
+                    model.status = "No video selected."
+                }
+            )
         }
     }
 }
