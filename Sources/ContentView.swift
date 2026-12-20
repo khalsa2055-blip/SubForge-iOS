@@ -35,17 +35,12 @@ struct ContentView: View {
                 .padding(.horizontal)
                 .fileImporter(
                     isPresented: $showingImporter,
-                    // Use the broad file-system type so Files doesn't disable video
-                    // providers whose advertised UTI is not public.movie.
-                    // The selected item is validated as a real video in the view model.
+                    // Accept Files providers with varied video type declarations.
+                    // The view model validates that the selected item contains video.
                     allowedContentTypes: [.item],
-                    allowsMultipleSelection: false,
-                    onCompletion: { result in
-                        model.handleImport(result)
-                    },
-                    onCancellation: {
-                        model.status = "No video selected."
-                    }
+                    allowsMultipleSelection: false
+                ) { result in
+                    model.handleImport(result)
                 }
 
                 if let name = model.videoName {
