@@ -101,22 +101,34 @@ struct ContentView: View {
                             Text("Latest recognized text")
                                 .font(.subheadline.bold())
 
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    if !model.liveTranscriptText.isEmpty {
-                                        Text(model.liveTranscriptText)
-                                            .font(.system(.footnote, design: .monospaced))
-                                            .foregroundStyle(.primary)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
+                            ScrollViewReader { proxy in
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        if !model.liveTranscriptText.isEmpty {
+                                            Text(model.liveTranscriptText)
+                                                .font(.system(.footnote, design: .monospaced))
+                                                .foregroundStyle(.primary)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                        if !model.livePartialText.isEmpty {
+                                            Text(model.livePartialText)
+                                                .font(.system(.footnote, design: .monospaced))
+                                                .foregroundStyle(.cyan)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
                                     }
-                                    if !model.livePartialText.isEmpty {
-                                        Text(model.livePartialText)
-                                            .font(.system(.footnote, design: .monospaced))
-                                            .foregroundStyle(.cyan)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(10)
+                                    .id("live-transcript-tail")
+                                }
+                                .onChange(of: model.liveTranscriptText) { _, _ in
+                                    withAnimation(.easeOut(duration: 0.15)) {
+                                        proxy.scrollTo("live-transcript-tail", anchor: .bottom)
                                     }
                                 }
-                                .padding(10)
+                                .onChange(of: model.livePartialText) { _, _ in
+                                    proxy.scrollTo("live-transcript-tail", anchor: .bottom)
+                                }
                             }
                             .frame(height: 180)
                             .background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
