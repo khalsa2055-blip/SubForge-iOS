@@ -1,11 +1,7 @@
 name: Whisper Accuracy Calibration (5-Minute Mixed Speech)
 
-# Brief accuracy calibration after changes to the decoding/evaluation code.
+# Run manually; this remains separate from the routine build workflow.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'Tools/WhisperEval/**'
   workflow_dispatch:
 
 permissions:
