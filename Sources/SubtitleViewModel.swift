@@ -15,9 +15,11 @@ final class SubtitleViewModel: ObservableObject {
     @Published var livePartialText = ""
     @Published var reachedAudioSeconds: Float = 0
     @Published var totalAudioSeconds: Float = 0
+    @Published var estimatedRemainingSeconds: Double?
     @Published var errorMessage: String?
 
     private var liveCues: [SubtitleCue] = []
+    private var transcriptionStartedAt: Date?
     private var task: Task<Void, Never>?
 
     var canExport: Bool { !srtText.isEmpty && !isWorking }
@@ -112,6 +114,8 @@ final class SubtitleViewModel: ObservableObject {
             livePartialText = ""
             reachedAudioSeconds = 0
             totalAudioSeconds = 0
+            estimatedRemainingSeconds = nil
+            transcriptionStartedAt = nil
             liveCues = []
             defer {
                 isWorking = false
@@ -164,7 +168,11 @@ final class SubtitleViewModel: ObservableObject {
                 let inputOptions = AudioInputOptions(
                     audioLoadingMode: .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
                 )
-                var options = DecodingOptions(task: .translate)
+                var options = DecodingOptions(
+                    task: .translate,
+                    detectLanguage: true,
+                    skipSpecialTokens: true
+                )
                 let audioAsset = AVURLAsset(url: audioURL)
                 let audioDuration = try await audioAsset.load(.duration).seconds
                 guard audioDuration.isFinite, audioDuration > 0 else {
@@ -202,8 +210,32 @@ final class SubtitleViewModel: ObservableObject {
 
                         let fraction = min(1.0, max(0.0, Double(self.reachedAudioSeconds) / audioDuration))
                         self.progress = max(self.progress, min(0.95, 0.15 + fraction * 0.80))
+
+                        // Estimate remaining time from confirmed audio coverage. Keep it
+                        // hidden until enough progress exists to avoid misleading early ETAs.
+                        if let startedAt = self.transcriptionStartedAt {
+                            let elapsed = Date().timeIntervalSince(startedAt)
+                            let audioPosition = Double(self.reachedAudioSeconds)
+                            if elapsed >= 10, audioPosition >= 10 {
+                                let audioRate = audioPosition / elapsed
+                                let remainingAudio = max(0, audioDuration - audioPosition)
+                                if audioRate.isFinite, audioRate > 0.005 {
+                                    let estimate = remainingAudio / audioRate
+                                    if estimate.isFinite, estimate >= 0 {
+                                        if let previous = self.estimatedRemainingSeconds {
+                                            self.estimatedRemainingSeconds = previous * 0.65 + estimate * 0.35
+                                        } else {
+                                            self.estimatedRemainingSeconds = estimate
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
+                // Start the ETA clock after model loading and audio preparation so the
+                // estimate reflects transcription speed rather than setup time.
+                transcriptionStartedAt = Date()
                 let results = try await whisper.transcribe(
                     audioPath: audioURL.path,
                     audioInputOptions: inputOptions,
@@ -259,6 +291,8 @@ final class SubtitleViewModel: ObservableObject {
                     "\(SRTFormatter.timestamp($0.start))  \($0.text)"
                 }.joined(separator: "\n")
                 livePartialText = ""
+                estimatedRemainingSeconds = nil
+                transcriptionStartedAt = nil
                 let lastSubtitleTime = cues.map(\.end).max() ?? 0
                 let subtitleCoverage = SRTFormatter.timestamp(lastSubtitleTime)
                 let audioLength = SRTFormatter.timestamp(Float(audioDuration))
@@ -266,8 +300,12 @@ final class SubtitleViewModel: ObservableObject {
                 progress = 1
                 status = "Ready — \(cues.count) timed subtitle lines; subtitles reach \(subtitleCoverage). Audio: \(audioLength); video: \(videoLength). (\(returnedSegmentCount) model segments; \(rejectedAsNoSpeech) high no-speech segments skipped.)"
             } catch is CancellationError {
+                estimatedRemainingSeconds = nil
+                transcriptionStartedAt = nil
                 status = "Cancelled."
             } catch {
+                estimatedRemainingSeconds = nil
+                transcriptionStartedAt = nil
                 errorMessage = error.localizedDescription
                 status = "Processing failed."
             }
