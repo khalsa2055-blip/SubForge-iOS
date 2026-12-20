@@ -96,6 +96,11 @@ struct ContentView: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
+                        if let remaining = model.estimatedRemainingSeconds, remaining > 0.5 {
+                            Text("Approximate time remaining: \(SRTFormatter.timestamp(Float(remaining)))")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
 
                         if !model.liveTranscriptText.isEmpty || !model.livePartialText.isEmpty {
                             Text("Latest recognized text")
@@ -126,11 +131,8 @@ struct ContentView: View {
                                         proxy.scrollTo("live-transcript-tail", anchor: .bottom)
                                     }
                                 }
-                                .onChange(of: model.livePartialText) { _, _ in
-                                    proxy.scrollTo("live-transcript-tail", anchor: .bottom)
-                                }
                             }
-                            .frame(height: 180)
+                            .frame(height: 205)
                             .background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
                         }
 
