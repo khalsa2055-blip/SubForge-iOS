@@ -44,6 +44,48 @@ final class SubtitleViewModel: ObservableObject {
         }
     }
 
+    func handleDrop(providers: [NSItemProvider]) -> Bool {
+        guard !isWorking, let provider = providers.first else { return false }
+
+        let candidates = provider.registeredTypeIdentifiers.filter { identifier in
+            guard let type = UTType(identifier) else { return false }
+            return type.conforms(to: .movie) || type.conforms(to: .video)
+        }
+        guard let typeIdentifier = candidates.first else {
+            errorMessage = "This item is not a supported video. Try an MP4 or MOV file."
+            return false
+        }
+
+        status = "Importing dropped video…"
+        provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { [weak self] url, error in
+            guard let self else { return }
+            guard let url else {
+                Task { @MainActor in
+                    self.errorMessage = error?.localizedDescription ?? "Could not read the dropped video."
+                    self.status = "Import failed."
+                }
+                return
+            }
+
+            // The provider's temporary URL is valid only during this callback.
+            // Copy it immediately before handing it to the asynchronous processor.
+            do {
+                let localVideo = try self.copyToTemporaryDirectory(url)
+                Task { @MainActor in
+                    self.videoName = url.lastPathComponent
+                    self.srtText = ""
+                    self.beginProcessing(localVideo)
+                }
+            } catch {
+                Task { @MainActor in
+                    self.errorMessage = "Could not import the dropped video: \(error.localizedDescription)"
+                    self.status = "Import failed."
+                }
+            }
+        }
+        return true
+    }
+
     func cancel() {
         task?.cancel()
         task = nil
