@@ -1,7 +1,11 @@
 name: Whisper Accuracy Calibration (5-Minute Mixed Speech)
 
-# Run this accuracy benchmark manually; it is intentionally separate from routine iOS builds.
+# Short mixed-language calibration only; long stress runs remain manual.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'Tools/WhisperEval/**'
   workflow_dispatch:
 
 permissions:
@@ -28,7 +32,7 @@ jobs:
           path: Tools/WhisperEval/.cache/whisperkit-small
           key: whisperkit-small-v1.2-macos15
 
-      - name: Generate exact 30-minute mixed-language test video
+      - name: Generate exact 5-minute mixed-language test video
         shell: bash
         run: |
           set -euo pipefail
