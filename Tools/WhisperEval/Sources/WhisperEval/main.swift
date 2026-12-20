@@ -232,11 +232,9 @@ struct WhisperEval {
             throw NSError(domain: "WhisperEval", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid audio duration."])
         }
 
-        let calibrationModes: Set<String> = [
-            "incremental_translate_auto",
-            "incremental_translate_auto_60s",
-            "fullfile_translate_auto"
-        ]
+        // The 30-second baseline and full-file mode are already measured on this
+        // exact five-minute fixture. Run only the new 60-second candidate here.
+        let calibrationModes: Set<String> = ["incremental_translate_auto_60s"]
         let selectedModes = modes.filter {
             requestedMode == "all" ||
             (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
