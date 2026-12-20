@@ -14,7 +14,6 @@ final class SubtitleViewModel: ObservableObject {
     @Published var errorMessage: String?
 
     private var task: Task<Void, Never>?
-    private var sourceURL: URL?
 
     var canExport: Bool { !srtText.isEmpty && !isWorking }
     var outputFilename: String {
@@ -27,7 +26,6 @@ final class SubtitleViewModel: ObservableObject {
             errorMessage = error.localizedDescription
         case .success(let urls):
             guard let url = urls.first else { return }
-            sourceURL = url
             videoName = url.lastPathComponent
             srtText = ""
             beginProcessing(url)
@@ -55,7 +53,9 @@ final class SubtitleViewModel: ObservableObject {
             do {
                 status = "Preparing video…"
                 let localVideo = try copyToTemporaryDirectory(pickedURL)
+                defer { try? FileManager.default.removeItem(at: localVideo) }
                 let audioURL = try await extractAudio(from: localVideo)
+                defer { try? FileManager.default.removeItem(at: audioURL) }
                 try Task.checkCancellation()
 
                 status = "Loading offline speech model…"
