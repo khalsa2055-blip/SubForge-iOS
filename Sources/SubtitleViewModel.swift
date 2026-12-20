@@ -190,8 +190,11 @@ final class SubtitleViewModel: ObservableObject {
                     throw NSError(domain: "SubForge", code: 7, userInfo: [NSLocalizedDescriptionKey: "The extracted audio has an invalid duration."])
                 }
                 totalAudioSeconds = Float(audioDuration)
+                // Base the 5-minute cutoff on the source video's duration, not
+                // the extracted AAC duration: container padding can add a fraction
+                // of a second and incorrectly route a 5-minute video to incremental mode.
                 let inputOptions = AudioInputOptions(
-                    audioLoadingMode: audioDuration <= 300
+                    audioLoadingMode: sourceVideoDuration <= 300
                         ? .fullFile
                         : .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
                 )
