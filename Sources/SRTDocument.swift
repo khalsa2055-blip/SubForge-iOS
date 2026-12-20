@@ -27,15 +27,16 @@ enum SRTFormatter {
         let words = text.lowercased().split { character in
             !(character.isLetter || character.isNumber || character == "'")
         }.map(String.init)
-        guard !words.isEmpty else { return "empty" }
-
-        // Ignore punctuation-only decoder loops (for example, repeated quotation marks).
+        // Ignore punctuation-only decoder loops (for example, repeated quotation marks)
+        // before classifying text with no lexical words as simply empty.
         let nonWhitespaceCount = text.filter { !$0.isWhitespace }.count
         let wordCharacterCount = words.reduce(0) { $0 + $1.count }
         if nonWhitespaceCount >= 20,
            Double(wordCharacterCount) / Double(nonWhitespaceCount) < 0.45 {
             return "repetition"
         }
+
+        guard !words.isEmpty else { return "empty" }
 
         // Use the actual emitted words, not Whisper's compression ratio alone:
         // some perfectly fluent segments can have a high compression ratio.
