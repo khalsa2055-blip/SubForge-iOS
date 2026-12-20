@@ -71,9 +71,20 @@ enum SRTFormatter {
 
     static func make(entries: [SubtitleCue]) -> String {
         let normalized = normalize(entries, duration: Float.greatestFiniteMagnitude)
-        return normalized.enumerated().map { index, cue in
-            "\(index + 1)\n\(timestamp(cue.start)) --> \(timestamp(cue.end))\n\(cue.text)"
-        }.joined(separator: "\n\n") + (normalized.isEmpty ? "" : "\n")
+        var blocks: [String] = []
+        blocks.reserveCapacity(normalized.count)
+
+        for (index, cue) in normalized.enumerated() {
+            let number = String(index + 1)
+            let startTime = timestamp(cue.start)
+            let endTime = timestamp(cue.end)
+            let timingLine = startTime + " --> " + endTime
+            let block = number + "\n" + timingLine + "\n" + cue.text
+            blocks.append(block)
+        }
+
+        guard !blocks.isEmpty else { return "" }
+        return blocks.joined(separator: "\n\n") + "\n"
     }
 }
 
