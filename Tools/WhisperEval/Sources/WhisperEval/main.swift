@@ -4,6 +4,7 @@ import WhisperKit
 
 struct ModeMetrics: Codable {
     let mode: String
+    let model: String
     let task: String
     let loadingMode: String
     let resultCount: Int
@@ -175,9 +176,9 @@ struct TestMode {
 @main
 struct WhisperEval {
     static func main() async throws {
-        guard CommandLine.arguments.count == 4 || CommandLine.arguments.count == 5 else {
+        guard (4...6).contains(CommandLine.arguments.count) else {
             throw NSError(domain: "WhisperEval", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|all]"
+                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|all] [model]"
             ])
         }
 
@@ -192,7 +193,8 @@ struct WhisperEval {
         } else {
             audioURL = inputURL
         }
-        let requestedMode = CommandLine.arguments.count == 5 ? CommandLine.arguments[4] : "all"
+        let requestedMode = CommandLine.arguments.count >= 5 ? CommandLine.arguments[4] : "all"
+        let requestedModel = CommandLine.arguments.count == 6 ? CommandLine.arguments[5] : "small"
 
         let referenceText = try String(contentsOfFile: referencePath, encoding: .utf8)
         let referenceWords = normalizeTokens(referenceText)
@@ -201,17 +203,17 @@ struct WhisperEval {
         }
 
         let cache = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent(".cache/whisperkit-small", isDirectory: true)
+            .appendingPathComponent(" .cache".trimmingCharacters(in: .whitespaces) + "/whisperkit-\(requestedModel)", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
 
-        print("Loading WhisperKit small model with all available Core ML compute units…")
+        print("Loading WhisperKit model \(requestedModel) with all available Core ML compute units…")
         let computeOptions = ModelComputeOptions(
             melCompute: .all,
             audioEncoderCompute: .all,
             textDecoderCompute: .all
         )
         let whisper = try await WhisperKit(
-            model: "small",
+            model: requestedModel,
             downloadBase: cache,
             tokenizerFolder: cache,
             computeOptions: computeOptions
@@ -232,9 +234,9 @@ struct WhisperEval {
             throw NSError(domain: "WhisperEval", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid audio duration."])
         }
 
-        // The 30-second baseline and full-file mode are already measured on this
-        // exact five-minute fixture. Run only the new 60-second candidate here.
-        let calibrationModes: Set<String> = ["incremental_translate_auto_60s"]
+        // Run the same 30-second incremental path used for long videos, but with
+        // the larger multilingual model selected by the workflow.
+        let calibrationModes: Set<String> = ["incremental_translate_auto"]
         let selectedModes = modes.filter {
             requestedMode == "all" ||
             (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
@@ -324,6 +326,7 @@ struct WhisperEval {
 
             let metrics = ModeMetrics(
                 mode: mode.name,
+                model: requestedModel,
                 task: mode.task == .translate ? "translate" : "transcribe",
                 loadingMode: mode.incremental
                     ? "incremental \(Int(mode.chunkDurationSeconds ?? 30))s / maxBufferedChunks \(mode.maxBufferedChunks)"
@@ -376,6 +379,7 @@ struct WhisperEval {
                 options: .atomic
             )
 
+            print("MODEL: \(requestedModel)")
             print("RESULTS: \(results.count)")
             print("SEGMENTS: \(orderedSegments.count)")
             print("ACCEPTED SEGMENTS: \(acceptedSegments.count)")

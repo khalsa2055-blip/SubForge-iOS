@@ -30,8 +30,8 @@ jobs:
       - name: Cache WhisperKit small model
         uses: actions/cache@v4
         with:
-          path: Tools/WhisperEval/.cache/whisperkit-small
-          key: whisperkit-small-v1.2-macos15
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
+          key: whisperkit-large-v3-626MB-v1.2-macos15
 
       - name: Generate exact 5-minute mixed-language test video
         shell: bash
@@ -118,10 +118,10 @@ jobs:
           test -s output/Whisper-5-Minute-Mixed-Test.mp4
           test -s output/reference.txt
 
-      - name: Compare full-file translation mode against the incremental baseline
+      - name: Benchmark large-v3 multilingual model on 30-second incremental audio
         working-directory: Tools/WhisperEval
         run: |
-          swift run -c release WhisperEval             ../../output/Whisper-5-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             calibration
+          swift run -c release WhisperEval             ../../output/Whisper-5-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             calibration             large-v3-v20240930_626MB
 
       - name: Upload 5-minute mixed-speech video, ground truth, metrics, and segment diagnostics
         if: always()
