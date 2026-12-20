@@ -54,7 +54,7 @@ struct ContentView: View {
                 } else if !model.status.isEmpty {
                     Text(model.status)
                         .font(.footnote)
-                        .foregroundStyle(model.errorMessage == nil ? .secondary : .red)
+                        .foregroundStyle(model.errorMessage == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.red))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                 }
