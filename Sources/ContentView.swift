@@ -92,7 +92,7 @@ struct ContentView: View {
                             .tint(.cyan)
 
                         if model.totalAudioSeconds > 0 {
-                            Text("Audio position: \(SRTFormatter.timestamp(model.reachedAudioSeconds)) / \(SRTFormatter.timestamp(model.totalAudioSeconds))")
+                            Text("Last confirmed subtitle: \(SRTFormatter.timestamp(model.reachedAudioSeconds)) / \(SRTFormatter.timestamp(model.totalAudioSeconds))")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
