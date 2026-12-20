@@ -11,7 +11,8 @@ struct ContentView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 22) {
+            ScrollView {
+                VStack(spacing: 22) {
                 Spacer(minLength: 24)
                 Image(systemName: "captions.bubble.fill")
                     .font(.system(size: 54, weight: .medium))
@@ -189,7 +190,12 @@ struct ContentView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 30)
                     .padding(.bottom, 16)
+                }
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
             }
+            .scrollIndicators(.hidden)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
