@@ -221,6 +221,7 @@ struct WhisperEval {
 
         let modes = [
             TestMode(name: "incremental_translate_auto", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: 30, maxBufferedChunks: 4),
+            TestMode(name: "incremental_translate_spanish", task: .translate, language: "es", detectLanguage: false, chunkDurationSeconds: 30, maxBufferedChunks: 4),
             TestMode(name: "incremental_translate_auto_60s", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: 60, maxBufferedChunks: 2),
             TestMode(name: "fullfile_translate_auto", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: nil, maxBufferedChunks: 0),
             TestMode(name: "incremental_translate_english", task: .translate, language: "en", detectLanguage: false, chunkDurationSeconds: 30, maxBufferedChunks: 4),
@@ -237,9 +238,14 @@ struct WhisperEval {
         // Run the same 30-second incremental path used for long videos, but with
         // the larger multilingual model selected by the workflow.
         let calibrationModes: Set<String> = ["incremental_translate_auto"]
+        let spanishCalibrationModes: Set<String> = [
+            "incremental_translate_auto",
+            "incremental_translate_spanish"
+        ]
         let selectedModes = modes.filter {
             requestedMode == "all" ||
             (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
+            (requestedMode == "spanish-calibration" && spanishCalibrationModes.contains($0.name)) ||
             $0.name == requestedMode
         }
         guard !selectedModes.isEmpty else {
