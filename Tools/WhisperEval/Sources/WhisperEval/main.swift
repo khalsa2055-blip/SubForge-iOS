@@ -256,8 +256,8 @@ struct WhisperEval {
             }
             let acceptedSegments = orderedSegments.filter { segmentRejectionReason($0) == nil }
             let segmentText = acceptedSegments.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-            let resultText = results.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-            let hypothesis = segmentText.isEmpty ? resultText : segmentText
+            // Never fall back to unfiltered result text: that would reintroduce rejected hallucinations.
+            let hypothesis = segmentText
             let hypothesisWords = normalizeTokens(hypothesis)
             let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
             let errors = counts.substitutions + counts.deletions + counts.insertions
