@@ -158,7 +158,8 @@ struct ContentView: View {
             }
             .fileImporter(
                 isPresented: $showingImporter,
-                allowedContentTypes: videoTypes,
+                // Accept Files-provider video formats broadly; validate the actual video track after selection.
+                allowedContentTypes: [.item],
                 allowsMultipleSelection: false,
                 onCompletion: { result in
                     model.handleImport(result)
