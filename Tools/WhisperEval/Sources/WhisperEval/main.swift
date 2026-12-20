@@ -265,16 +265,14 @@ struct WhisperEval {
             )
             options.wordTimestamps = true
 
-            let loadingMode: AudioInputMode
-            if let chunkDuration = mode.chunkDurationSeconds {
-                loadingMode = .incremental(
-                    chunkDurationSeconds: chunkDuration,
-                    maxBufferedChunks: mode.maxBufferedChunks
-                )
-            } else {
-                loadingMode = .fullFile
-            }
-            let inputOptions = AudioInputOptions(audioLoadingMode: loadingMode)
+            let inputOptions = AudioInputOptions(
+                audioLoadingMode: mode.incremental
+                    ? .incremental(
+                        chunkDurationSeconds: mode.chunkDurationSeconds ?? 30,
+                        maxBufferedChunks: mode.maxBufferedChunks
+                    )
+                    : .fullFile
+            )
 
             let start = Date()
             let results = try await whisper.transcribe(
