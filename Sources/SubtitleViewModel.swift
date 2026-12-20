@@ -31,7 +31,16 @@ final class SubtitleViewModel: ObservableObject {
             }
             videoName = url.lastPathComponent
             srtText = ""
-            beginProcessing(url)
+            // Copy while the Files picker security scope is still active.
+            let hasAccess = url.startAccessingSecurityScopedResource()
+            defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let localVideo = try copyToTemporaryDirectory(url)
+                beginProcessing(localVideo)
+            } catch {
+                errorMessage = "Could not import the selected video: \(error.localizedDescription)"
+                status = "Import failed."
+            }
         }
     }
 
@@ -42,21 +51,19 @@ final class SubtitleViewModel: ObservableObject {
         status = "Cancelled."
     }
 
-    private func beginProcessing(_ pickedURL: URL) {
+    private func beginProcessing(_ localVideo: URL) {
         task?.cancel()
         task = Task {
             isWorking = true
             progress = 0
             errorMessage = nil
-            defer { isWorking = false }
-
-            let hasAccess = pickedURL.startAccessingSecurityScopedResource()
-            defer { if hasAccess { pickedURL.stopAccessingSecurityScopedResource() } }
+            defer {
+                isWorking = false
+                try? FileManager.default.removeItem(at: localVideo)
+            }
 
             do {
                 status = "Preparing video…"
-                let localVideo = try copyToTemporaryDirectory(pickedURL)
-                defer { try? FileManager.default.removeItem(at: localVideo) }
                 try await validateVideoFile(at: localVideo)
                 try Task.checkCancellation()
                 let audioURL = try await extractAudio(from: localVideo)
