@@ -141,15 +141,33 @@ final class SubtitleViewModel: ObservableObject {
                 }
                 try Task.checkCancellation()
 
-                status = "Detecting speech and translating to English…"
+                status = "Listening and writing the transcript…"
+                progress = 0.15
                 let inputOptions = AudioInputOptions(
                     audioLoadingMode: .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
                 )
                 let options = DecodingOptions(task: .translate)
+                let audioAsset = AVURLAsset(url: audioURL)
+                let audioDuration = max(0.1, try await audioAsset.load(.duration).seconds)
+                let expectedWindows = max(1, Int(ceil(audioDuration / 30.0)))
                 let results = try await whisper.transcribe(
                     audioPath: audioURL.path,
                     audioInputOptions: inputOptions,
-                    decodeOptions: options
+                    decodeOptions: options,
+                    callback: { [weak self] update in
+                        // WhisperKit reports decoding-window updates. Estimate how much
+                        // of the source audio has been heard; reserve the final 5% for
+                        // assembling and validating the exported subtitle file.
+                        let completedWindows = max(0, update.windowId + 1)
+                        let fraction = min(1.0, Double(completedWindows) / Double(expectedWindows))
+                        let reportedProgress = min(0.95, 0.15 + (fraction * 0.80))
+                        Task { @MainActor in
+                            guard let self, self.isWorking else { return }
+                            self.progress = max(self.progress, reportedProgress)
+                            self.status = "Listening and writing…"
+                        }
+                        return true
+                    }
                 )
 
                 // Persist the resolved local model folder only after the model has been used.
