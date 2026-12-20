@@ -113,10 +113,10 @@ jobs:
           test -s output/Whisper-5-Minute-Mixed-Test.mp4
           test -s output/reference.txt
 
-      - name: Run the app's WhisperKit translation mode
+      - name: Compare full-file translation mode against the incremental baseline
         working-directory: Tools/WhisperEval
         run: |
-          swift run -c release WhisperEval             ../../output/Whisper-5-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             incremental_translate_auto
+          swift run -c release WhisperEval             ../../output/Whisper-5-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             fullfile_translate_auto
 
       - name: Upload 5-minute mixed-speech video, ground truth, metrics, and segment diagnostics
         if: always()

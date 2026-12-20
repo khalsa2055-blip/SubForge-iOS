@@ -21,10 +21,37 @@ enum SRTFormatter {
     /// Reject likely silence hallucinations and repetitive decoder loops while
     /// preserving quiet speech when the text likelihood remains strong.
     static func segmentRejectionReason(_ segment: TranscriptionSegment) -> String? {
-        guard !cleanText(segment.text).isEmpty else { return "empty" }
-        if segment.compressionRatio > 2.4 {
+        let text = cleanText(segment.text)
+        guard !text.isEmpty else { return "empty" }
+
+        let words = text.lowercased().split { character in
+            !(character.isLetter || character.isNumber || character == "'")
+        }.map(String.init)
+        guard !words.isEmpty else { return "empty" }
+
+        // Ignore punctuation-only decoder loops (for example, repeated quotation marks).
+        let nonWhitespaceCount = text.filter { !$0.isWhitespace }.count
+        let wordCharacterCount = words.reduce(0) { $0 + $1.count }
+        if nonWhitespaceCount >= 20,
+           Double(wordCharacterCount) / Double(nonWhitespaceCount) < 0.45 {
             return "repetition"
         }
+
+        // Use the actual emitted words, not Whisper's compression ratio alone:
+        // some perfectly fluent segments can have a high compression ratio.
+        if words.count >= 10 {
+            let frequencies = words.reduce(into: [String: Int]()) { counts, word in
+                counts[word, default: 0] += 1
+            }
+            let uniqueRatio = Double(frequencies.count) / Double(words.count)
+            let mostRepeatedRatio = Double(frequencies.values.max() ?? 0) / Double(words.count)
+            if uniqueRatio < 0.45 || mostRepeatedRatio >= 0.40 {
+                return "repetition"
+            }
+        }
+
+        // Reject likely hallucinations only when both silence probability and text
+        // uncertainty are high. A quiet but confidently recognized sentence stays.
         if segment.noSpeechProb > 0.6 && segment.avgLogprob < -1.0 {
             return "noSpeech"
         }

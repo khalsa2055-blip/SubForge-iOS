@@ -174,9 +174,6 @@ final class SubtitleViewModel: ObservableObject {
 
                 status = "Listening and writing the transcript…"
                 progress = 0.15
-                let inputOptions = AudioInputOptions(
-                    audioLoadingMode: .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
-                )
                 var options = DecodingOptions(
                     task: .translate,
                     temperatureFallbackCount: 5,
@@ -193,6 +190,11 @@ final class SubtitleViewModel: ObservableObject {
                     throw NSError(domain: "SubForge", code: 7, userInfo: [NSLocalizedDescriptionKey: "The extracted audio has an invalid duration."])
                 }
                 totalAudioSeconds = Float(audioDuration)
+                let inputOptions = AudioInputOptions(
+                    audioLoadingMode: audioDuration <= 300
+                        ? .fullFile
+                        : .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
+                )
                 options.wordTimestamps = true
 
                 // WhisperKit publishes completed, absolutely timed segments as each

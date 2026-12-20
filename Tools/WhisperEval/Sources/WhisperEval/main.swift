@@ -14,6 +14,12 @@ struct ModeMetrics: Codable {
     let detectedLanguages: [String]
     let referenceWords: Int
     let recognizedWords: Int
+    let rawRecognizedWords: Int
+    let rawSubstitutions: Int
+    let rawDeletions: Int
+    let rawInsertions: Int
+    let rawWordErrorRatePercent: Double
+    let rawWordMatchPercent: Double
     let substitutions: Int
     let deletions: Int
     let insertions: Int
@@ -44,9 +50,34 @@ struct EditCounts {
 }
 
 func segmentRejectionReason(_ segment: TranscriptionSegment) -> String? {
-    guard !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "empty" }
-    if segment.compressionRatio > 2.4 { return "repetition" }
-    if segment.noSpeechProb > 0.6 && segment.avgLogprob < -1.0 { return "noSpeech" }
+    let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return "empty" }
+    let words = text.lowercased().split { character in
+        !(character.isLetter || character.isNumber || character == "'")
+    }.map(String.init)
+    guard !words.isEmpty else { return "empty" }
+
+    let nonWhitespaceCount = text.filter { !$0.isWhitespace }.count
+    let wordCharacterCount = words.reduce(0) { $0 + $1.count }
+    if nonWhitespaceCount >= 20,
+       Double(wordCharacterCount) / Double(nonWhitespaceCount) < 0.45 {
+        return "repetition"
+    }
+
+    if words.count >= 10 {
+        let frequencies = words.reduce(into: [String: Int]()) { counts, word in
+            counts[word, default: 0] += 1
+        }
+        let uniqueRatio = Double(frequencies.count) / Double(words.count)
+        let mostRepeatedRatio = Double(frequencies.values.max() ?? 0) / Double(words.count)
+        if uniqueRatio < 0.45 || mostRepeatedRatio >= 0.40 {
+            return "repetition"
+        }
+    }
+
+    if segment.noSpeechProb > 0.6 && segment.avgLogprob < -1.0 {
+        return "noSpeech"
+    }
     return nil
 }
 
@@ -183,6 +214,7 @@ struct WhisperEval {
 
         let modes = [
             TestMode(name: "incremental_translate_auto", task: .translate, language: nil, detectLanguage: true, incremental: true),
+            TestMode(name: "fullfile_translate_auto", task: .translate, language: nil, detectLanguage: true, incremental: false),
             TestMode(name: "incremental_translate_english", task: .translate, language: "en", detectLanguage: false, incremental: true),
             TestMode(name: "incremental_transcribe_english", task: .transcribe, language: "en", detectLanguage: false, incremental: true),
             TestMode(name: "fullfile_transcribe_english", task: .transcribe, language: "en", detectLanguage: false, incremental: false)
@@ -260,10 +292,16 @@ struct WhisperEval {
             // Never fall back to unfiltered result text: that would reintroduce rejected hallucinations.
             let hypothesis = segmentText
             let hypothesisWords = normalizeTokens(hypothesis)
+            let rawHypothesis = orderedSegments.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawHypothesisWords = normalizeTokens(rawHypothesis)
+            let rawCounts = editCounts(reference: referenceWords, hypothesis: rawHypothesisWords)
+            let rawErrors = rawCounts.substitutions + rawCounts.deletions + rawCounts.insertions
+            let rawWer = Double(rawErrors) / Double(referenceWords.count)
+            let rawWordMatch = max(0.0, 1.0 - rawWer) * 100.0
             let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
             let errors = counts.substitutions + counts.deletions + counts.insertions
             let wer = Double(errors) / Double(referenceWords.count)
-            let wordMatch = max(0, 1.0 - wer) * 100.0
+            let wordMatch = max(0.0, 1.0 - wer) * 100.0
             let lastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
             let subtitleCoveragePercent = min(100.0, max(0.0, lastEnd / audioDuration * 100.0))
             let languages = Array(Set(results.map(\.language))).sorted()
@@ -280,6 +318,12 @@ struct WhisperEval {
                 detectedLanguages: languages,
                 referenceWords: referenceWords.count,
                 recognizedWords: hypothesisWords.count,
+                rawRecognizedWords: rawHypothesisWords.count,
+                rawSubstitutions: rawCounts.substitutions,
+                rawDeletions: rawCounts.deletions,
+                rawInsertions: rawCounts.insertions,
+                rawWordErrorRatePercent: rawWer * 100.0,
+                rawWordMatchPercent: rawWordMatch,
                 substitutions: counts.substitutions,
                 deletions: counts.deletions,
                 insertions: counts.insertions,
@@ -295,6 +339,11 @@ struct WhisperEval {
 
             try hypothesis.write(
                 to: outputDirectory.appendingPathComponent("\(mode.name)-hypothesis.txt"),
+                atomically: true,
+                encoding: .utf8
+            )
+            try rawHypothesis.write(
+                to: outputDirectory.appendingPathComponent("\(mode.name)-raw-hypothesis.txt"),
                 atomically: true,
                 encoding: .utf8
             )
@@ -319,6 +368,8 @@ struct WhisperEval {
             print(String(format: "SUBTITLE COVERAGE: %.2f%%", subtitleCoveragePercent))
             print("LANGUAGES: \(languages.joined(separator: ", "))")
             print("REFERENCE WORDS: \(referenceWords.count)")
+            print("RAW WORD MATCH: \(String(format: "%.2f", rawWordMatch))%")
+            print("RAW RECOGNIZED WORDS: \(rawHypothesisWords.count)")
             print("RECOGNIZED WORDS: \(hypothesisWords.count)")
             print("SUBSTITUTIONS: \(counts.substitutions)")
             print("DELETIONS: \(counts.deletions)")

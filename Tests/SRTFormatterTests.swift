@@ -26,10 +26,30 @@ final class SRTFormatterTests: XCTestCase {
 
     func testSpeechFilterRejectsRepetitiveDecoderLoops() {
         let segment = TranscriptionSegment(
-            text: "also also also also also also",
-            avgLogprob: -0.4,
-            compressionRatio: 3.1,
-            noSpeechProb: 0.1
+            text: "recording recording recording recording recording recording recording recording recording recording",
+            avgLogprob: -0.3,
+            compressionRatio: 13.9,
+            noSpeechProb: 0.01
+        )
+        XCTAssertEqual(SRTFormatter.segmentRejectionReason(segment), "repetition")
+    }
+
+    func testSpeechFilterKeepsFluentTextEvenWhenCompressionRatioIsHigh() {
+        let segment = TranscriptionSegment(
+            text: "A visitor who has never entered the building should understand where to go without asking for help.",
+            avgLogprob: -0.69,
+            compressionRatio: 4.99,
+            noSpeechProb: 0.01
+        )
+        XCTAssertNil(SRTFormatter.segmentRejectionReason(segment))
+    }
+
+    func testSpeechFilterRejectsPunctuationOnlyLoops() {
+        let segment = TranscriptionSegment(
+            text: "\"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" \"\" !!!",
+            avgLogprob: -0.6,
+            compressionRatio: 5.2,
+            noSpeechProb: 0.01
         )
         XCTAssertEqual(SRTFormatter.segmentRejectionReason(segment), "repetition")
     }
