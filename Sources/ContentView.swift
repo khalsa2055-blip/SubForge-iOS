@@ -74,11 +74,20 @@ struct ContentView: View {
 
                 if model.isWorking {
                     VStack(spacing: 10) {
-                        ProgressView()
+                        HStack {
+                            Text(model.status)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(Int(model.progress * 100))%")
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(.cyan)
+                        }
+                        ProgressView(value: model.progress)
                             .tint(.cyan)
-                        Text(model.status)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        Text("Progress is based on WhisperKit's completed audio decoding windows.")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
                     }
                     .padding(.horizontal, 28)
                 } else if !model.status.isEmpty {
