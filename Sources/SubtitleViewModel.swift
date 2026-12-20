@@ -274,6 +274,9 @@ final class SubtitleViewModel: ObservableObject {
                     audioInputOptions: inputOptions,
                     decodeOptions: options,
                     callback: { [weak self] update in
+                        // Stop WhisperKit's decode loop as soon as this task is cancelled.
+                        guard !Task.isCancelled, self != nil else { return false }
+
                         // WhisperKit updates this text token by token. Replace the
                         // current draft instead of appending it, so revised tokens
                         // never leave an older word stuck on screen.
