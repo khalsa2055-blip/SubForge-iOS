@@ -1,0 +1,124 @@
+import AVFoundation
+import Foundation
+import SwiftUI
+import UniformTypeIdentifiers
+import WhisperKit
+
+@MainActor
+final class SubtitleViewModel: ObservableObject {
+    @Published var videoName: String?
+    @Published var status = ""
+    @Published var progress: Double = 0
+    @Published var isWorking = false
+    @Published var srtText = ""
+    @Published var errorMessage: String?
+
+    private var task: Task<Void, Never>?
+    private var sourceURL: URL?
+
+    var canExport: Bool { !srtText.isEmpty && !isWorking }
+    var outputFilename: String {
+        (videoName.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? "SubForge") + "-English"
+    }
+
+    func handleImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+        case .success(let urls):
+            guard let url = urls.first else { return }
+            sourceURL = url
+            videoName = url.lastPathComponent
+            srtText = ""
+            beginProcessing(url)
+        }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+        isWorking = false
+        status = "Cancelled."
+    }
+
+    private func beginProcessing(_ pickedURL: URL) {
+        task?.cancel()
+        task = Task {
+            isWorking = true
+            progress = 0
+            errorMessage = nil
+            defer { isWorking = false }
+
+            let hasAccess = pickedURL.startAccessingSecurityScopedResource()
+            defer { if hasAccess { pickedURL.stopAccessingSecurityScopedResource() } }
+
+            do {
+                status = "Preparing video…"
+                let localVideo = try copyToTemporaryDirectory(pickedURL)
+                let audioURL = try await extractAudio(from: localVideo)
+                try Task.checkCancellation()
+
+                status = "Loading offline speech model…"
+                progress = 0.08
+                let whisper = try await WhisperKit()
+                try Task.checkCancellation()
+
+                status = "Detecting speech and translating to English…"
+                let inputOptions = AudioInputOptions(
+                    audioLoadingMode: .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
+                )
+                let options = DecodingOptions(task: .translate)
+                let results = try await whisper.transcribe(
+                    audioPath: audioURL.path,
+                    audioInputOptions: inputOptions,
+                    decodeOptions: options
+                )
+                try Task.checkCancellation()
+
+                let cues = results.flatMap { result in
+                    result.segments.compactMap { segment -> SubtitleCue? in
+                        let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !text.isEmpty else { return nil }
+                        return SubtitleCue(start: segment.start, end: segment.end, text: text)
+                    }
+                }.sorted { $0.start < $1.start }
+
+                guard !cues.isEmpty else {
+                    throw NSError(domain: "SubForge", code: 2, userInfo: [NSLocalizedDescriptionKey: "No speech was detected in this video."])
+                }
+
+                srtText = SRTFormatter.make(entries: cues)
+                progress = 1
+                status = "Ready — \(cues.count) subtitle lines generated."
+            } catch is CancellationError {
+                status = "Cancelled."
+            } catch {
+                errorMessage = error.localizedDescription
+                status = "Processing failed."
+            }
+        }
+    }
+
+    private func copyToTemporaryDirectory(_ source: URL) throws -> URL {
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension(source.pathExtension.isEmpty ? "mp4" : source.pathExtension)
+        try FileManager.default.copyItem(at: source, to: destination)
+        return destination
+    }
+
+    private func extractAudio(from videoURL: URL) async throws -> URL {
+        let asset = AVURLAsset(url: videoURL)
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            throw NSError(domain: "SubForge", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not create audio export session."])
+        }
+        let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("m4a")
+        session.outputURL = output
+        session.outputFileType = .m4a
+        await session.export()
+        if session.status != .completed {
+            throw session.error ?? NSError(domain: "SubForge", code: 4, userInfo: [NSLocalizedDescriptionKey: "Audio extraction failed."])
+        }
+        return output
+    }
+}
