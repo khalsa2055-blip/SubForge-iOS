@@ -208,13 +208,13 @@ struct WhisperEval {
             var options = DecodingOptions(
                 task: mode.task,
                 language: mode.language,
+                temperatureFallbackCount: 5,
                 detectLanguage: mode.detectLanguage,
                 skipSpecialTokens: true,
                 suppressBlank: true,
                 compressionRatioThreshold: 2.4,
                 logProbThreshold: -1.0,
-                noSpeechThreshold: 0.6,
-                temperatureFallbackCount: 5
+                noSpeechThreshold: 0.6
             )
             options.wordTimestamps = true
 
