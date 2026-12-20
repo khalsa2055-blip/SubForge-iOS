@@ -179,13 +179,13 @@ final class SubtitleViewModel: ObservableObject {
                 )
                 var options = DecodingOptions(
                     task: .translate,
+                    temperatureFallbackCount: 5,
                     detectLanguage: true,
                     skipSpecialTokens: true,
                     suppressBlank: true,
                     compressionRatioThreshold: 2.4,
                     logProbThreshold: -1.0,
-                    noSpeechThreshold: 0.6,
-                    temperatureFallbackCount: 5
+                    noSpeechThreshold: 0.6
                 )
                 let audioAsset = AVURLAsset(url: audioURL)
                 let audioDuration = try await audioAsset.load(.duration).seconds
