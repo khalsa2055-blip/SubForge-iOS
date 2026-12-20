@@ -1,4 +1,5 @@
 import XCTest
+import WhisperKit
 @testable import SubForge
 
 final class SRTFormatterTests: XCTestCase {
