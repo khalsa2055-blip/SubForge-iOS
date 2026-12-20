@@ -27,7 +27,7 @@ jobs:
       - name: Install FFmpeg
         run: brew install ffmpeg
 
-      - name: Cache WhisperKit small model
+      - name: Cache WhisperKit non-Turbo large-v3 model
         uses: actions/cache@v4
         with:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
