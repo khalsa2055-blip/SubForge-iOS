@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import WhisperKit
 
 struct SRTDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.plainText] }
