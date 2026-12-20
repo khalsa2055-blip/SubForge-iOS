@@ -21,6 +21,8 @@ final class SubtitleViewModel: ObservableObject {
     private var liveCues: [SubtitleCue] = []
     private var transcriptionStartedAt: Date?
     private var task: Task<Void, Never>?
+    // Prevent a cancelled, older task from changing the state of a newer import.
+    private var processingGeneration = UUID()
 
     var canExport: Bool { !srtText.isEmpty && !isWorking }
     var outputFilename: String {
@@ -98,14 +100,20 @@ final class SubtitleViewModel: ObservableObject {
     }
 
     func cancel() {
+        processingGeneration = UUID()
         task?.cancel()
         task = nil
         isWorking = false
+        estimatedRemainingSeconds = nil
+        transcriptionStartedAt = nil
+        livePartialText = ""
         status = "Cancelled."
     }
 
     private func beginProcessing(_ localVideo: URL) {
         task?.cancel()
+        let generation = UUID()
+        processingGeneration = generation
         task = Task {
             isWorking = true
             progress = 0
@@ -118,8 +126,11 @@ final class SubtitleViewModel: ObservableObject {
             transcriptionStartedAt = nil
             liveCues = []
             defer {
-                isWorking = false
                 try? FileManager.default.removeItem(at: localVideo)
+                if processingGeneration == generation {
+                    isWorking = false
+                    task = nil
+                }
             }
 
             do {
@@ -186,6 +197,7 @@ final class SubtitleViewModel: ObservableObject {
                 )
                 let audioAsset = AVURLAsset(url: audioURL)
                 let audioDuration = try await audioAsset.load(.duration).seconds
+                try Task.checkCancellation()
                 guard audioDuration.isFinite, audioDuration > 0 else {
                     throw NSError(domain: "SubForge", code: 7, userInfo: [NSLocalizedDescriptionKey: "The extracted audio has an invalid duration."])
                 }
@@ -209,7 +221,9 @@ final class SubtitleViewModel: ObservableObject {
                         .flatMap { SRTFormatter.cues(from: $0) }
 
                     Task { @MainActor [weak self] in
-                        guard let self, self.isWorking else { return }
+                        guard let self,
+                              self.isWorking,
+                              self.processingGeneration == generation else { return }
                         let newCues = SRTFormatter.normalize(
                             discoveredCues,
                             duration: Float(audioDuration)
@@ -265,7 +279,9 @@ final class SubtitleViewModel: ObservableObject {
                         // never leave an older word stuck on screen.
                         let partialText = SRTFormatter.cleanText(update.text)
                         Task { @MainActor [weak self] in
-                            guard let self, self.isWorking else { return }
+                            guard let self,
+                                  self.isWorking,
+                                  self.processingGeneration == generation else { return }
                             self.livePartialText = partialText
                             self.status = "Listening and writing…"
                         }
@@ -273,11 +289,11 @@ final class SubtitleViewModel: ObservableObject {
                     }
                 )
 
-                // Persist the resolved local model folder only after the model has been used.
+                try Task.checkCancellation()
+                // Persist the resolved local model folder only after a still-current task used it.
                 if let modelFolder = whisper.modelFolder {
                     UserDefaults.standard.set(modelFolder.path, forKey: "SubForge.cachedWhisperModelPath")
                 }
-                try Task.checkCancellation()
 
                 // Keep quiet but valid speech: WhisperKit already applies its decoding/VAD
                 // decisions. A second aggressive 0.80 no-speech cutoff can discard real
@@ -326,10 +342,13 @@ final class SubtitleViewModel: ObservableObject {
                 let rejectedTotal = rejectedAsNoSpeech + rejectedAsRepetition + rejectedAsEmpty
                 status = "Ready — \(cues.count) timed subtitle lines; subtitles reach \(subtitleCoverage). Audio: \(audioLength); video: \(videoLength). (\(returnedSegmentCount) model segments; \(rejectedTotal) filtered: \(rejectedAsNoSpeech) low-confidence silence, \(rejectedAsRepetition) repetitive, \(rejectedAsEmpty) empty.)"
             } catch is CancellationError {
+                guard processingGeneration == generation else { return }
                 estimatedRemainingSeconds = nil
                 transcriptionStartedAt = nil
+                livePartialText = ""
                 status = "Cancelled."
             } catch {
+                guard processingGeneration == generation else { return }
                 estimatedRemainingSeconds = nil
                 transcriptionStartedAt = nil
                 errorMessage = error.localizedDescription
