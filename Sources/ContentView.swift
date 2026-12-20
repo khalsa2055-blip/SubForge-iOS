@@ -44,7 +44,7 @@ struct ContentView: View {
 
                 if model.isWorking {
                     VStack(spacing: 10) {
-                        ProgressView(value: model.progress)
+                        ProgressView()
                             .tint(.cyan)
                         Text(model.status)
                             .font(.footnote)
