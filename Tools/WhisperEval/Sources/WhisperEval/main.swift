@@ -8,6 +8,7 @@ struct ModeMetrics: Codable {
     let loadingMode: String
     let resultCount: Int
     let segmentCount: Int
+    let acceptedSegmentCount: Int
     let lastSegmentEndSeconds: Double
     let subtitleCoveragePercent: Double
     let detectedLanguages: [String]
@@ -273,6 +274,7 @@ struct WhisperEval {
                 loadingMode: mode.incremental ? "incremental 30s / maxBufferedChunks 4" : "fullFile",
                 resultCount: results.count,
                 segmentCount: orderedSegments.count,
+                acceptedSegmentCount: acceptedSegments.count,
                 lastSegmentEndSeconds: lastEnd,
                 subtitleCoveragePercent: subtitleCoveragePercent,
                 detectedLanguages: languages,
@@ -309,6 +311,7 @@ struct WhisperEval {
 
             print("RESULTS: \(results.count)")
             print("SEGMENTS: \(orderedSegments.count)")
+            print("ACCEPTED SEGMENTS: \(acceptedSegments.count)")
             print("REJECTED LOW-CONFIDENCE SILENCE: \(rejectedNoSpeechSegments)")
             print("REJECTED REPETITION LOOPS: \(rejectedRepetitionSegments)")
             print("REJECTED EMPTY SEGMENTS: \(rejectedEmptySegments)")
