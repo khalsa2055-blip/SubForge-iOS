@@ -183,13 +183,19 @@ final class SubtitleViewModel: ObservableObject {
 
                     Task { @MainActor [weak self] in
                         guard let self, self.isWorking else { return }
-                        self.liveCues = SRTFormatter.normalize(
-                            self.liveCues + discoveredCues,
+                        let newCues = SRTFormatter.normalize(
+                            discoveredCues,
                             duration: Float(audioDuration)
                         )
-                        let latestTime = self.liveCues.map { $0.end }.max() ?? 0
+                        self.liveCues.append(contentsOf: newCues)
+                        self.liveCues.sort { $0.start < $1.start }
+                        if self.liveCues.count > 18 {
+                            self.liveCues.removeFirst(self.liveCues.count - 18)
+                        }
+
+                        let latestTime = newCues.map { $0.end }.max() ?? 0
                         self.reachedAudioSeconds = max(self.reachedAudioSeconds, latestTime)
-                        self.liveTranscriptText = self.liveCues.suffix(18).map {
+                        self.liveTranscriptText = self.liveCues.map {
                             "\(SRTFormatter.timestamp($0.start))  \($0.text)"
                         }.joined(separator: "\n")
                         self.livePartialText = ""
@@ -247,7 +253,7 @@ final class SubtitleViewModel: ObservableObject {
                 }
 
                 srtText = SRTFormatter.make(entries: cues)
-                liveCues = cues
+                liveCues = Array(cues.suffix(18))
                 reachedAudioSeconds = Float(audioDuration)
                 liveTranscriptText = cues.suffix(18).map {
                     "\(SRTFormatter.timestamp($0.start))  \($0.text)"
