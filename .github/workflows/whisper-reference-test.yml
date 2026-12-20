@@ -1,11 +1,7 @@
 name: Whisper Accuracy Calibration (5-Minute Mixed Speech)
 
-# Short mixed-language calibration only; long stress runs remain manual.
+# Run this accuracy benchmark manually; routine builds never wait for speech-model evaluation.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'Tools/WhisperEval/**'
   workflow_dispatch:
 
 permissions:
