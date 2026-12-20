@@ -39,6 +39,68 @@ enum SRTFormatter {
         return text
     }
 
+    static func cues(from segment: TranscriptionSegment) -> [SubtitleCue] {
+        let words = (segment.words ?? []).filter { word in
+            word.start.isFinite &&
+            word.end.isFinite &&
+            word.end > word.start &&
+            !cleanText(word.word).isEmpty
+        }
+
+        // If word alignment is unavailable or too sparse, retain WhisperKit's
+        // original segment timing rather than inventing word boundaries.
+        guard words.count >= 2 else {
+            return [SubtitleCue(start: segment.start, end: segment.end, text: segment.text)]
+        }
+
+        var output: [SubtitleCue] = []
+        var currentWords: [WordTiming] = []
+        var currentText = ""
+
+        func flushCurrentGroup() {
+            guard let first = currentWords.first, let last = currentWords.last else { return }
+            let text = cleanText(currentText)
+            if !text.isEmpty, first.start.isFinite, last.end.isFinite, last.end > first.start {
+                output.append(SubtitleCue(start: first.start, end: last.end, text: text))
+            }
+            currentWords.removeAll(keepingCapacity: true)
+            currentText = ""
+        }
+
+        for word in words {
+            let wordText = word.word.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !wordText.isEmpty else { continue }
+
+            if let previousWord = currentWords.last,
+               word.start - previousWord.end > 0.55 {
+                flushCurrentGroup()
+            }
+
+            if currentText.isEmpty {
+                currentText = wordText
+            } else {
+                let startsWithPunctuation = wordText.unicodeScalars.first.map {
+                    CharacterSet.punctuationCharacters.contains($0)
+                } ?? false
+                currentText += (startsWithPunctuation ? "" : " ") + wordText
+            }
+            currentWords.append(word)
+
+            let groupDuration = (currentWords.last?.end ?? 0) - (currentWords.first?.start ?? 0)
+            let endsSentence = currentText.hasSuffix(".") ||
+                currentText.hasSuffix("?") ||
+                currentText.hasSuffix("!")
+            if endsSentence || currentWords.count >= 6 || currentText.count >= 42 || groupDuration >= 3.2 {
+                flushCurrentGroup()
+            }
+        }
+
+        flushCurrentGroup()
+        return output.isEmpty
+            ? [SubtitleCue(start: segment.start, end: segment.end, text: segment.text)]
+            : output
+    }
+
     static func normalize(_ entries: [SubtitleCue], duration: Float) -> [SubtitleCue] {
         let limit: Float
         if duration.isFinite {
