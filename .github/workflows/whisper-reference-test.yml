@@ -1,0 +1,71 @@
+name: Whisper Reference Accuracy Test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Tests/WhisperEval/**'
+      - '.github/workflows/whisper-reference-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  accuracy:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+      - name: Cache WhisperKit model
+        uses: actions/cache@v4
+        with:
+          path: Tests/WhisperEval/.cache/whisperkit-small
+          key: whisperkit-small-v1.2-macos15
+      - name: Generate exact-reference speech and video
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          VOICE="$(say -v '?' | awk '$2 ~ /^en_US/ {print $1; exit}')"
+          if [[ -z "$VOICE" ]]; then
+            echo 'No US English macOS speech voice is available.' >&2
+            exit 1
+          fi
+          echo "Using macOS voice: $VOICE"
+          say -v "$VOICE" -r 120 -f Tests/WhisperEval/reference.txt -o output/reference.aiff
+          ffmpeg -hide_banner -loglevel error -y -i output/reference.aiff -ac 1 -ar 16000 -c:a pcm_s16le output/reference.wav
+          ffmpeg -hide_banner -loglevel error -y \
+            -f lavfi -i 'color=c=0x182334:s=1280x720:r=30' \
+            -i output/reference.wav -shortest \
+            -c:v libx264 -tune stillimage -pix_fmt yuv420p \
+            -c:a aac -b:a 128k -movflags +faststart output/Whisper-Reference-Test.mp4
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 output/reference.wav | tee output/audio-duration.txt
+          cp Tests/WhisperEval/reference.txt output/reference.txt
+      - name: Run WhisperKit with SubForge settings and calculate WER
+        working-directory: Tests/WhisperEval
+        run: |
+          swift run -c release WhisperEval \
+            ../../output/reference.wav \
+            reference.txt \
+            ../../output/evaluation
+      - name: Upload audio, video, transcript, and accuracy report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-whisper-reference-test
+          path: |
+            output/Whisper-Reference-Test.mp4
+            output/reference.wav
+            output/reference.txt
+            output/audio-duration.txt
+            output/evaluation/hypothesis.txt
+            output/evaluation/metrics.json
+          if-no-files-found: warn
+          retention-days: 30
