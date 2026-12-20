@@ -12,6 +12,15 @@ packages:
   WhisperKit:
     url: https://github.com/argmaxinc/argmax-oss-swift
     from: 1.2.0
+schemes:
+  SubForge:
+    build:
+      targets:
+        SubForge: all
+    test:
+      config: Debug
+      targets:
+        - SubForgeTests
 targets:
   SubForge:
     type: application
