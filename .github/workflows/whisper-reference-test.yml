@@ -1,7 +1,12 @@
 name: Whisper Accuracy Calibration (5-Minute Mixed Speech)
 
-# Run manually; this remains separate from the routine build workflow.
+# Run the focused Whisper calibration when its harness changes.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'Tools/WhisperEval/**'
+      - '.github/workflows/whisper-reference-test.yml'
   workflow_dispatch:
 
 permissions:
@@ -116,7 +121,7 @@ jobs:
       - name: Compare full-file translation mode against the incremental baseline
         working-directory: Tools/WhisperEval
         run: |
-          swift run -c release WhisperEval             ../../output/Whisper-5-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             fullfile_translate_auto
+          swift run -c release WhisperEval             ../../output/Whisper-5-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             calibration
 
       - name: Upload 5-minute mixed-speech video, ground truth, metrics, and segment diagnostics
         if: always()
