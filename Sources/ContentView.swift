@@ -33,6 +33,13 @@ struct ContentView: View {
                 }
                 .disabled(model.isWorking)
                 .padding(.horizontal)
+                .fileImporter(
+                    isPresented: $showingImporter,
+                    allowedContentTypes: [.movie, .mpeg4Movie, .quickTimeMovie],
+                    allowsMultipleSelection: false
+                ) { result in
+                    model.handleImport(result)
+                }
 
                 if let name = model.videoName {
                     Label(name, systemImage: "video")
@@ -89,12 +96,6 @@ struct ContentView: View {
                     }
                 }
             }
-            .fileImporter(
-                isPresented: $showingImporter,
-                allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie],
-                allowsMultipleSelection: false,
-                onCompletion: model.handleImport
-            )
             .fileExporter(
                 isPresented: $showingExporter,
                 document: SRTDocument(text: model.srtText),
