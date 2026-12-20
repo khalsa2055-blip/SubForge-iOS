@@ -7,6 +7,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: macos-15
@@ -53,10 +56,20 @@ jobs:
           mkdir -p build/Payload
           cp -R "$APP_PATH" build/Payload/
           (cd build && zip -qr SubForge-unsigned.ipa Payload)
+          test -s build/SubForge-unsigned.ipa
+          file build/SubForge-unsigned.ipa
 
-      - name: Upload IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: SubForge-unsigned-IPA
-          path: build/SubForge-unsigned.ipa
-          if-no-files-found: error
+      - name: Publish direct IPA download
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="subforge-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" \
+            "build/SubForge-unsigned.ipa" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "SubForge iOS Build #${GITHUB_RUN_NUMBER}" \
+            --notes "Direct IPA download. This IPA is unsigned and should be imported into a signing app such as AltStore." \
+            --prerelease \
+            --target "$GITHUB_SHA"
