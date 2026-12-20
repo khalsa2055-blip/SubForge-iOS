@@ -207,8 +207,11 @@ final class SubtitleViewModel: ObservableObject {
                 }
 
                 srtText = SRTFormatter.make(entries: cues)
+                let lastSubtitleTime = cues.map(\.end).max() ?? 0
+                let subtitleCoverage = SRTFormatter.timestamp(lastSubtitleTime)
+                let audioLength = SRTFormatter.timestamp(Float(audioDuration))
                 progress = 1
-                status = "Ready — \(cues.count) subtitle lines generated."
+                status = "Ready — \(cues.count) lines; subtitles reach \(subtitleCoverage) of \(audioLength) audio. (\(returnedSegmentCount) model segments; \(rejectedAsNoSpeech) high no-speech segments skipped.)"
             } catch is CancellationError {
                 status = "Cancelled."
             } catch {
