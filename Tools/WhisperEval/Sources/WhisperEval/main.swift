@@ -2,8 +2,14 @@ import AVFoundation
 import Foundation
 import WhisperKit
 
-struct Metrics: Codable {
-    let model: String
+struct ModeMetrics: Codable {
+    let mode: String
+    let task: String
+    let loadingMode: String
+    let resultCount: Int
+    let segmentCount: Int
+    let lastSegmentEndSeconds: Double
+    let detectedLanguages: [String]
     let referenceWords: Int
     let recognizedWords: Int
     let substitutions: Int
@@ -11,112 +17,213 @@ struct Metrics: Codable {
     let insertions: Int
     let wordErrorRatePercent: Double
     let wordMatchPercent: Double
-    let audioDurationSeconds: Double
     let transcriptionSeconds: Double
     let realTimeFactor: Double
 }
-struct Counts { var substitutions = 0; var deletions = 0; var insertions = 0 }
 
-func tokens(_ text: String) -> [String] {
-    let s = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-    let rx = try! NSRegularExpression(pattern: "[^a-z0-9']+")
-    let r = NSRange(s.startIndex..<s.endIndex, in: s)
-    return rx.stringByReplacingMatches(in: s, range: r, withTemplate: " ")
-        .split(whereSeparator: \.isWhitespace).map(String.init)
+struct EditCounts {
+    var substitutions = 0
+    var deletions = 0
+    var insertions = 0
 }
 
-func score(_ ref: [String], _ hyp: [String]) -> Counts {
-    let n = ref.count + 1, m = hyp.count + 1
-    var d = Array(repeating: Array(repeating: 0, count: m), count: n)
-    var op = Array(repeating: Array(repeating: UInt8(0), count: m), count: n)
-    for i in 1..<n { d[i][0] = i; op[i][0] = 2 }
-    for j in 1..<m { d[0][j] = j; op[0][j] = 3 }
-    if !ref.isEmpty && !hyp.isEmpty {
-        for i in 1..<n { for j in 1..<m {
-            if ref[i - 1] == hyp[j - 1] { d[i][j] = d[i - 1][j - 1] }
-            else {
-                let s = d[i - 1][j - 1] + 1, del = d[i - 1][j] + 1, ins = d[i][j - 1] + 1
-                d[i][j] = min(s, del, ins)
-                op[i][j] = d[i][j] == s ? 1 : (d[i][j] == del ? 2 : 3)
+func normalizeTokens(_ text: String) -> [String] {
+    let folded = text.folding(
+        options: [.caseInsensitive, .diacriticInsensitive],
+        locale: Locale(identifier: "en_US_POSIX")
+    )
+    let regex = try! NSRegularExpression(pattern: "[^a-z0-9']+")
+    let range = NSRange(folded.startIndex..<folded.endIndex, in: folded)
+    let normalized = regex.stringByReplacingMatches(in: folded, range: range, withTemplate: " ")
+    return normalized.split(whereSeparator: \.isWhitespace).map(String.init)
+}
+
+func editCounts(reference: [String], hypothesis: [String]) -> EditCounts {
+    let rowCount = reference.count + 1
+    let columnCount = hypothesis.count + 1
+    var distance = Array(repeating: Array(repeating: 0, count: columnCount), count: rowCount)
+    var operation = Array(repeating: Array(repeating: UInt8(0), count: columnCount), count: rowCount)
+
+    for i in 1..<rowCount { distance[i][0] = i; operation[i][0] = 2 }
+    for j in 1..<columnCount { distance[0][j] = j; operation[0][j] = 3 }
+
+    if !reference.isEmpty && !hypothesis.isEmpty {
+        for i in 1..<rowCount {
+            for j in 1..<columnCount {
+                if reference[i - 1] == hypothesis[j - 1] {
+                    distance[i][j] = distance[i - 1][j - 1]
+                } else {
+                    let substitution = distance[i - 1][j - 1] + 1
+                    let deletion = distance[i - 1][j] + 1
+                    let insertion = distance[i][j - 1] + 1
+                    let best = min(substitution, deletion, insertion)
+                    distance[i][j] = best
+                    operation[i][j] = best == substitution ? 1 : (best == deletion ? 2 : 3)
+                }
             }
-        }}
-    }
-    var c = Counts(), i = ref.count, j = hyp.count
-    while i > 0 || j > 0 {
-        switch op[i][j] {
-        case 0: i -= 1; j -= 1
-        case 1: c.substitutions += 1; i -= 1; j -= 1
-        case 2: c.deletions += 1; i -= 1
-        case 3: c.insertions += 1; j -= 1
-        default:
-            if i > 0 { c.deletions += 1; i -= 1 }
-            else if j > 0 { c.insertions += 1; j -= 1 }
         }
     }
-    return c
+
+    var counts = EditCounts()
+    var i = reference.count
+    var j = hypothesis.count
+    while i > 0 || j > 0 {
+        switch operation[i][j] {
+        case 0: i -= 1; j -= 1
+        case 1: counts.substitutions += 1; i -= 1; j -= 1
+        case 2: counts.deletions += 1; i -= 1
+        case 3: counts.insertions += 1; j -= 1
+        default:
+            if i > 0 { counts.deletions += 1; i -= 1 }
+            else if j > 0 { counts.insertions += 1; j -= 1 }
+        }
+    }
+    return counts
 }
 
-@main struct WhisperEval {
+struct TestMode {
+    let name: String
+    let task: DecodingTask
+    let language: String?
+    let detectLanguage: Bool
+    let incremental: Bool
+}
+
+@main
+struct WhisperEval {
     static func main() async throws {
         guard CommandLine.arguments.count == 4 else {
-            throw NSError(domain: "WhisperEval", code: 1, userInfo: [NSLocalizedDescriptionKey: "Usage: WhisperEval audio.wav reference.txt output-directory"])
+            throw NSError(domain: "WhisperEval", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Usage: WhisperEval audio.wav reference.txt output-directory"
+            ])
         }
-        let audio = CommandLine.arguments[1], referencePath = CommandLine.arguments[2]
-        let output = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
-        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        let reference = try String(contentsOfFile: referencePath, encoding: .utf8)
-        let referenceWords = tokens(reference)
-        guard !referenceWords.isEmpty else { throw NSError(domain: "WhisperEval", code: 2, userInfo: [NSLocalizedDescriptionKey: "Empty reference transcript"]) }
 
-        let cache = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(".cache/whisperkit-small", isDirectory: true)
+        let audioPath = CommandLine.arguments[1]
+        let referencePath = CommandLine.arguments[2]
+        let outputDirectory = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
+        try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+
+        let referenceText = try String(contentsOfFile: referencePath, encoding: .utf8)
+        let referenceWords = normalizeTokens(referenceText)
+        guard !referenceWords.isEmpty else {
+            throw NSError(domain: "WhisperEval", code: 2, userInfo: [NSLocalizedDescriptionKey: "Reference transcript is empty."])
+        }
+
+        let cache = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".cache/whisperkit-small", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        print("Loading WhisperKit small…")
-        let kit = try await WhisperKit(model: "small", downloadBase: cache, tokenizerFolder: cache)
 
-        // Same decode options and incremental audio mode as SubForge.
-        var options = DecodingOptions(task: .translate, detectLanguage: true, skipSpecialTokens: true)
-        options.wordTimestamps = true
-        let input = AudioInputOptions(audioLoadingMode: .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4))
-
-        print("Transcribing full audio…")
-        let start = Date()
-        let result = try await kit.transcribe(audioPath: audio, audioInputOptions: input, decodeOptions: options)
-        let elapsed = Date().timeIntervalSince(start)
-        let segments = result.flatMap { $0.segments }
-        let recognized = segments.map { $0.text }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        print("RETURNED SEGMENTS: \(segments.count)")
-        guard !recognized.isEmpty else { throw NSError(domain: "WhisperEval", code: 3, userInfo: [NSLocalizedDescriptionKey: "No recognized text"]) }
-        let hypWords = tokens(recognized), c = score(referenceWords, hypWords)
-        let errorCount = c.substitutions + c.deletions + c.insertions
-        let wer = Double(errorCount) / Double(referenceWords.count)
-        let match = max(0, 1 - wer) * 100
-        let asset = AVURLAsset(url: URL(fileURLWithPath: audio))
-        let duration = try await asset.load(.duration).seconds
-        let metrics = Metrics(
-            model: "WhisperKit small; SubForge decoding settings",
-            referenceWords: referenceWords.count,
-            recognizedWords: hypWords.count,
-            substitutions: c.substitutions,
-            deletions: c.deletions,
-            insertions: c.insertions,
-            wordErrorRatePercent: wer * 100,
-            wordMatchPercent: match,
-            audioDurationSeconds: duration,
-            transcriptionSeconds: elapsed,
-            realTimeFactor: elapsed / max(duration, 0.001)
+        print("Loading WhisperKit small model…")
+        let whisper = try await WhisperKit(
+            model: "small",
+            downloadBase: cache,
+            tokenizerFolder: cache
         )
-        try recognized.write(to: output.appendingPathComponent("hypothesis.txt"), atomically: true, encoding: .utf8)
+
+        let modes = [
+            TestMode(name: "incremental_translate_auto", task: .translate, language: nil, detectLanguage: true, incremental: true),
+            TestMode(name: "incremental_translate_english", task: .translate, language: "en", detectLanguage: false, incremental: true),
+            TestMode(name: "incremental_transcribe_english", task: .transcribe, language: "en", detectLanguage: false, incremental: true),
+            TestMode(name: "fullfile_transcribe_english", task: .transcribe, language: "en", detectLanguage: false, incremental: false)
+        ]
+
+        let asset = AVURLAsset(url: URL(fileURLWithPath: audioPath))
+        let audioDuration = try await asset.load(.duration).seconds
+        guard audioDuration.isFinite && audioDuration > 0 else {
+            throw NSError(domain: "WhisperEval", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid audio duration."])
+        }
+
+        var allMetrics: [ModeMetrics] = []
+        for mode in modes {
+            print("")
+            print("=== MODE: \(mode.name) ===")
+            var options = DecodingOptions(
+                task: mode.task,
+                language: mode.language,
+                detectLanguage: mode.detectLanguage,
+                skipSpecialTokens: true
+            )
+            options.wordTimestamps = true
+
+            let inputOptions = AudioInputOptions(
+                audioLoadingMode: mode.incremental
+                    ? .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
+                    : .fullFile
+            )
+
+            let start = Date()
+            let results = try await whisper.transcribe(
+                audioPath: audioPath,
+                audioInputOptions: inputOptions,
+                decodeOptions: options
+            )
+            let elapsed = Date().timeIntervalSince(start)
+
+            let orderedSegments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
+            let segmentText = orderedSegments.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let resultText = results.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let hypothesis = segmentText.isEmpty ? resultText : segmentText
+            let hypothesisWords = normalizeTokens(hypothesis)
+            let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
+            let errors = counts.substitutions + counts.deletions + counts.insertions
+            let wer = Double(errors) / Double(referenceWords.count)
+            let wordMatch = max(0, 1.0 - wer) * 100.0
+            let lastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
+            let languages = Array(Set(results.map(\.language))).sorted()
+
+            let metrics = ModeMetrics(
+                mode: mode.name,
+                task: mode.task == .translate ? "translate" : "transcribe",
+                loadingMode: mode.incremental ? "incremental 30s / maxBufferedChunks 4" : "fullFile",
+                resultCount: results.count,
+                segmentCount: orderedSegments.count,
+                lastSegmentEndSeconds: lastEnd,
+                detectedLanguages: languages,
+                referenceWords: referenceWords.count,
+                recognizedWords: hypothesisWords.count,
+                substitutions: counts.substitutions,
+                deletions: counts.deletions,
+                insertions: counts.insertions,
+                wordErrorRatePercent: wer * 100,
+                wordMatchPercent: wordMatch,
+                transcriptionSeconds: elapsed,
+                realTimeFactor: elapsed / max(audioDuration, 0.001)
+            )
+            allMetrics.append(metrics)
+
+            try hypothesis.write(
+                to: outputDirectory.appendingPathComponent("\(mode.name)-hypothesis.txt"),
+                atomically: true,
+                encoding: .utf8
+            )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(metrics).write(
+                to: outputDirectory.appendingPathComponent("\(mode.name)-metrics.json"),
+                options: .atomic
+            )
+
+            print("RESULTS: \(results.count)")
+            print("SEGMENTS: \(orderedSegments.count)")
+            print(String(format: "LAST SEGMENT END: %.2f / %.2f seconds", lastEnd, audioDuration))
+            print("LANGUAGES: \(languages.joined(separator: ", "))")
+            print("REFERENCE WORDS: \(referenceWords.count)")
+            print("RECOGNIZED WORDS: \(hypothesisWords.count)")
+            print("SUBSTITUTIONS: \(counts.substitutions)")
+            print("DELETIONS: \(counts.deletions)")
+            print("INSERTIONS: \(counts.insertions)")
+            print(String(format: "WORD ERROR RATE: %.2f%%", wer * 100))
+            print(String(format: "WORD MATCH: %.2f%%", wordMatch))
+            print(String(format: "TRANSCRIPTION TIME: %.2f seconds", elapsed))
+        }
+
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(metrics).write(to: output.appendingPathComponent("metrics.json"), options: .atomic)
-        print("REFERENCE WORDS: \(referenceWords.count)")
-        print("RECOGNIZED WORDS: \(hypWords.count)")
-        print("SUBSTITUTIONS: \(c.substitutions)")
-        print("DELETIONS: \(c.deletions)")
-        print("INSERTIONS: \(c.insertions)")
-        print(String(format: "WORD ERROR RATE: %.2f%%", wer * 100))
-        print(String(format: "WORD MATCH: %.2f%%", match))
-        print(String(format: "AUDIO DURATION: %.2f seconds", duration))
-        print(String(format: "TRANSCRIPTION TIME: %.2f seconds", elapsed))
+        try encoder.encode(allMetrics).write(
+            to: outputDirectory.appendingPathComponent("comparison.json"),
+            options: .atomic
+        )
+        print("")
+        print("A/B DIAGNOSTIC COMPLETE")
     }
 }
