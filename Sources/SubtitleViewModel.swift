@@ -151,7 +151,10 @@ final class SubtitleViewModel: ObservableObject {
                 )
                 let options = DecodingOptions(task: .translate)
                 let audioAsset = AVURLAsset(url: audioURL)
-                let audioDuration = max(0.1, try await audioAsset.load(.duration).seconds)
+                let audioDuration = try await audioAsset.load(.duration).seconds
+                guard audioDuration.isFinite, audioDuration > 0 else {
+                    throw NSError(domain: "SubForge", code: 7, userInfo: [NSLocalizedDescriptionKey: "The extracted audio has an invalid duration."])
+                }
                 let expectedWindows = max(1, Int(ceil(audioDuration / 30.0)))
                 let results = try await whisper.transcribe(
                     audioPath: audioURL.path,
@@ -179,11 +182,22 @@ final class SubtitleViewModel: ObservableObject {
                 }
                 try Task.checkCancellation()
 
-                let rawCues = results.flatMap { result in
-                    result.segments.compactMap { segment -> SubtitleCue? in
+                // Keep quiet but valid speech: WhisperKit already applies its decoding/VAD
+                // decisions. A second aggressive 0.80 no-speech cutoff can discard real
+                // low-volume speech and make a long transcript appear to stop early.
+                var rawCues: [SubtitleCue] = []
+                var rejectedAsNoSpeech = 0
+                var returnedSegmentCount = 0
+                for result in results {
+                    for segment in result.segments {
+                        returnedSegmentCount += 1
                         let text = SRTFormatter.cleanText(segment.text)
-                        guard !text.isEmpty, segment.noSpeechProb < 0.80 else { return nil }
-                        return SubtitleCue(start: segment.start, end: segment.end, text: text)
+                        guard !text.isEmpty else { continue }
+                        guard segment.noSpeechProb < 0.95 else {
+                            rejectedAsNoSpeech += 1
+                            continue
+                        }
+                        rawCues.append(SubtitleCue(start: segment.start, end: segment.end, text: text))
                     }
                 }
                 let cues = SRTFormatter.normalize(rawCues, duration: Float(audioDuration))
