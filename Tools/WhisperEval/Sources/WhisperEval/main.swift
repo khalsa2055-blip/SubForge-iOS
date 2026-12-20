@@ -56,14 +56,15 @@ func segmentRejectionReason(_ segment: TranscriptionSegment) -> String? {
     let words = text.lowercased().split { character in
         !(character.isLetter || character.isNumber || character == "'")
     }.map(String.init)
-    guard !words.isEmpty else { return "empty" }
 
+    // Classify punctuation-only loops before empty text, matching the app filter.
     let nonWhitespaceCount = text.filter { !$0.isWhitespace }.count
     let wordCharacterCount = words.reduce(0) { $0 + $1.count }
     if nonWhitespaceCount >= 20,
        Double(wordCharacterCount) / Double(nonWhitespaceCount) < 0.45 {
         return "repetition"
     }
+    guard !words.isEmpty else { return "empty" }
 
     if words.count >= 10 {
         let frequencies = words.reduce(into: [String: Int]()) { counts, word in
@@ -165,7 +166,10 @@ struct TestMode {
     let task: DecodingTask
     let language: String?
     let detectLanguage: Bool
-    let incremental: Bool
+    let chunkDurationSeconds: Double?
+    let maxBufferedChunks: Int
+
+    var incremental: Bool { chunkDurationSeconds != nil }
 }
 
 @main
@@ -173,7 +177,7 @@ struct WhisperEval {
     static func main() async throws {
         guard CommandLine.arguments.count == 4 || CommandLine.arguments.count == 5 else {
             throw NSError(domain: "WhisperEval", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|all]"
+                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|all]"
             ])
         }
 
@@ -214,11 +218,12 @@ struct WhisperEval {
         )
 
         let modes = [
-            TestMode(name: "incremental_translate_auto", task: .translate, language: nil, detectLanguage: true, incremental: true),
-            TestMode(name: "fullfile_translate_auto", task: .translate, language: nil, detectLanguage: true, incremental: false),
-            TestMode(name: "incremental_translate_english", task: .translate, language: "en", detectLanguage: false, incremental: true),
-            TestMode(name: "incremental_transcribe_english", task: .transcribe, language: "en", detectLanguage: false, incremental: true),
-            TestMode(name: "fullfile_transcribe_english", task: .transcribe, language: "en", detectLanguage: false, incremental: false)
+            TestMode(name: "incremental_translate_auto", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: 30, maxBufferedChunks: 4),
+            TestMode(name: "incremental_translate_auto_60s", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: 60, maxBufferedChunks: 2),
+            TestMode(name: "fullfile_translate_auto", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: nil, maxBufferedChunks: 0),
+            TestMode(name: "incremental_translate_english", task: .translate, language: "en", detectLanguage: false, chunkDurationSeconds: 30, maxBufferedChunks: 4),
+            TestMode(name: "incremental_transcribe_english", task: .transcribe, language: "en", detectLanguage: false, chunkDurationSeconds: 30, maxBufferedChunks: 4),
+            TestMode(name: "fullfile_transcribe_english", task: .transcribe, language: "en", detectLanguage: false, chunkDurationSeconds: nil, maxBufferedChunks: 0)
         ]
 
         let asset = AVURLAsset(url: audioURL)
@@ -227,7 +232,16 @@ struct WhisperEval {
             throw NSError(domain: "WhisperEval", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid audio duration."])
         }
 
-        let selectedModes = modes.filter { requestedMode == "all" || $0.name == requestedMode }
+        let calibrationModes: Set<String> = [
+            "incremental_translate_auto",
+            "incremental_translate_auto_60s",
+            "fullfile_translate_auto"
+        ]
+        let selectedModes = modes.filter {
+            requestedMode == "all" ||
+            (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
+            $0.name == requestedMode
+        }
         guard !selectedModes.isEmpty else {
             throw NSError(domain: "WhisperEval", code: 6, userInfo: [
                 NSLocalizedDescriptionKey: "Unknown mode '\(requestedMode)'. Choose one of: \(modes.map(\.name).joined(separator: ", ")), or all."
@@ -251,11 +265,16 @@ struct WhisperEval {
             )
             options.wordTimestamps = true
 
-            let inputOptions = AudioInputOptions(
-                audioLoadingMode: mode.incremental
-                    ? .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
-                    : .fullFile
-            )
+            let loadingMode: AudioInputMode
+            if let chunkDuration = mode.chunkDurationSeconds {
+                loadingMode = .incremental(
+                    chunkDurationSeconds: chunkDuration,
+                    maxBufferedChunks: mode.maxBufferedChunks
+                )
+            } else {
+                loadingMode = .fullFile
+            }
+            let inputOptions = AudioInputOptions(audioLoadingMode: loadingMode)
 
             let start = Date()
             let results = try await whisper.transcribe(
@@ -310,7 +329,9 @@ struct WhisperEval {
             let metrics = ModeMetrics(
                 mode: mode.name,
                 task: mode.task == .translate ? "translate" : "transcribe",
-                loadingMode: mode.incremental ? "incremental 30s / maxBufferedChunks 4" : "fullFile",
+                loadingMode: mode.incremental
+                    ? "incremental \(Int(mode.chunkDurationSeconds ?? 30))s / maxBufferedChunks \(mode.maxBufferedChunks)"
+                    : "fullFile",
                 resultCount: results.count,
                 segmentCount: orderedSegments.count,
                 acceptedSegmentCount: acceptedSegments.count,
