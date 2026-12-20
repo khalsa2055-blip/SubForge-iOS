@@ -40,32 +40,69 @@ enum SRTFormatter {
     }
 
     static func normalize(_ entries: [SubtitleCue], duration: Float) -> [SubtitleCue] {
-        let limit = duration.isFinite ? max(0, duration) : Float.greatestFiniteMagnitude
-        let sorted = entries.map {
-            SubtitleCue(start: $0.start, end: $0.end, text: cleanText($0.text))
-        }.filter {
-            $0.start.isFinite && $0.end.isFinite && !$0.text.isEmpty
-        }.sorted {
-            $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start
+        let limit: Float
+        if duration.isFinite {
+            limit = max(0, duration)
+        } else {
+            limit = Float.greatestFiniteMagnitude
+        }
+
+        // Keep each transformation separate to avoid Swift's type-checker timeout
+        // on the previous chained map/filter/sort expression.
+        var cleaned: [SubtitleCue] = []
+        cleaned.reserveCapacity(entries.count)
+
+        for entry in entries {
+            let cleanedText = cleanText(entry.text)
+            guard entry.start.isFinite, entry.end.isFinite, !cleanedText.isEmpty else {
+                continue
+            }
+            let cue = SubtitleCue(start: entry.start, end: entry.end, text: cleanedText)
+            cleaned.append(cue)
+        }
+
+        cleaned.sort { left, right in
+            if left.start == right.start {
+                return left.end < right.end
+            }
+            return left.start < right.start
         }
 
         var output: [SubtitleCue] = []
-        for (index, cue) in sorted.enumerated() {
+        output.reserveCapacity(cleaned.count)
+
+        for index in cleaned.indices {
+            let cue = cleaned[index]
             let start = min(limit, max(0, cue.start))
             var end = min(limit, max(start, cue.end))
-            if index + 1 < sorted.count {
-                let nextStart = min(limit, max(0, sorted[index + 1].start))
-                if end > nextStart { end = max(start, nextStart) }
+
+            let nextIndex = index + 1
+            if nextIndex < cleaned.count {
+                let nextCue = cleaned[nextIndex]
+                let nextStart = min(limit, max(0, nextCue.start))
+                if end > nextStart {
+                    end = max(start, nextStart)
+                }
             }
+
             guard end > start else { continue }
+
             if let previous = output.last,
                previous.text.caseInsensitiveCompare(cue.text) == .orderedSame,
                start <= previous.end + 0.15 {
-                output[output.count - 1] = SubtitleCue(start: previous.start, end: max(previous.end, end), text: previous.text)
+                let mergedEnd = max(previous.end, end)
+                let mergedCue = SubtitleCue(
+                    start: previous.start,
+                    end: mergedEnd,
+                    text: previous.text
+                )
+                output[output.count - 1] = mergedCue
             } else {
-                output.append(SubtitleCue(start: start, end: end, text: cue.text))
+                let normalizedCue = SubtitleCue(start: start, end: end, text: cue.text)
+                output.append(normalizedCue)
             }
         }
+
         return output
     }
 
