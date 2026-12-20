@@ -405,6 +405,13 @@ final class SubtitleViewModel: ObservableObject {
             throw NSError(domain: "SubForge", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not create audio export session."])
         }
         let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("m4a")
+        var keepOutput = false
+        defer {
+            if !keepOutput {
+                try? FileManager.default.removeItem(at: output)
+            }
+        }
+
         session.outputURL = output
         session.outputFileType = .m4a
         try Task.checkCancellation()
@@ -421,6 +428,7 @@ final class SubtitleViewModel: ObservableObject {
         if session.status != .completed {
             throw session.error ?? NSError(domain: "SubForge", code: 4, userInfo: [NSLocalizedDescriptionKey: "Audio extraction failed."])
         }
+        keepOutput = true
         return output
     }
 }
