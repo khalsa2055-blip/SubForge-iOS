@@ -29,10 +29,10 @@ enum SRTFormatter {
 
     static func cleanText(_ raw: String) -> String {
         var text = raw
-        if let regex = try? NSRegularExpression(pattern: "<\\\\|[^>]*\\\\|>") {
+        if let regex = try? NSRegularExpression(pattern: "<\\|[^>]*\\|>") {
             text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
         }
-        text = text.replacingOccurrences(of: "\\u{FFFD}", with: "")
+        text = text.replacingOccurrences(of: "\u{FFFD}", with: "")
         text = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if text.caseInsensitiveCompare("[BLANK_AUDIO]") == .orderedSame { return "" }
@@ -72,8 +72,8 @@ enum SRTFormatter {
     static func make(entries: [SubtitleCue]) -> String {
         let normalized = normalize(entries, duration: Float.greatestFiniteMagnitude)
         return normalized.enumerated().map { index, cue in
-            "\\(index + 1)\\n\\(timestamp(cue.start)) --> \\(timestamp(cue.end))\\n\\(cue.text)"
-        }.joined(separator: "\\n\\n") + (normalized.isEmpty ? "" : "\\n")
+            "\(index + 1)\n\(timestamp(cue.start)) --> \(timestamp(cue.end))\n\(cue.text)"
+        }.joined(separator: "\n\n") + (normalized.isEmpty ? "" : "\n")
     }
 }
 
