@@ -42,6 +42,39 @@ final class SRTFormatterTests: XCTestCase {
         XCTAssertEqual(result[0].text, "Hello.")
     }
 
+    func testWordAlignedCuesUseWordBoundariesAndSplitSentences() {
+        let segment = TranscriptionSegment(
+            start: 0,
+            end: 5,
+            text: "Hello world. How are you?",
+            words: [
+                WordTiming(word: " Hello", tokens: [], start: 0.2, end: 0.55, probability: 0.99),
+                WordTiming(word: " world.", tokens: [], start: 0.6, end: 1.2, probability: 0.99),
+                WordTiming(word: " How", tokens: [], start: 1.5, end: 1.8, probability: 0.99),
+                WordTiming(word: " are", tokens: [], start: 1.9, end: 2.1, probability: 0.99),
+                WordTiming(word: " you?", tokens: [], start: 2.2, end: 2.7, probability: 0.99)
+            ]
+        )
+
+        let cues = SRTFormatter.cues(from: segment)
+        XCTAssertEqual(cues.count, 2)
+        XCTAssertEqual(cues[0].start, 0.2)
+        XCTAssertEqual(cues[0].end, 1.2)
+        XCTAssertEqual(cues[0].text, "Hello world.")
+        XCTAssertEqual(cues[1].start, 1.5)
+        XCTAssertEqual(cues[1].end, 2.7)
+        XCTAssertEqual(cues[1].text, "How are you?")
+    }
+
+    func testWordCueGroupingFallsBackWhenWordAlignmentIsMissing() {
+        let segment = TranscriptionSegment(start: 1, end: 3, text: "A complete phrase.")
+        let cues = SRTFormatter.cues(from: segment)
+        XCTAssertEqual(cues.count, 1)
+        XCTAssertEqual(cues[0].start, 1)
+        XCTAssertEqual(cues[0].end, 3)
+        XCTAssertEqual(cues[0].text, "A complete phrase.")
+    }
+
     func testSRTCueNumberingAndTiming() {
         let result = SRTFormatter.make(entries: [
             SubtitleCue(start: 1.25, end: 2.5, text: "Hello there."),
