@@ -58,9 +58,29 @@ final class SubtitleViewModel: ObservableObject {
                 defer { try? FileManager.default.removeItem(at: audioURL) }
                 try Task.checkCancellation()
 
-                status = "Loading offline speech model…"
+                status = "Loading speech model (first use may download it)…"
                 progress = 0.08
-                let whisper = try await WhisperKit()
+
+                let modelDirectory = try modelStorageDirectory()
+                let savedModelPath = UserDefaults.standard.string(forKey: "SubForge.cachedWhisperModelPath")
+                let whisper: WhisperKit
+
+                if let savedModelPath,
+                   FileManager.default.fileExists(atPath: savedModelPath) {
+                    whisper = try await WhisperKit(
+                        downloadBase: modelDirectory,
+                        modelFolder: savedModelPath,
+                        tokenizerFolder: modelDirectory,
+                        download: false
+                    )
+                } else {
+                    // Multilingual base model: balanced download size and recognition quality.
+                    whisper = try await WhisperKit(
+                        model: "base",
+                        downloadBase: modelDirectory,
+                        tokenizerFolder: modelDirectory
+                    )
+                }
                 try Task.checkCancellation()
 
                 status = "Detecting speech and translating to English…"
@@ -73,6 +93,11 @@ final class SubtitleViewModel: ObservableObject {
                     audioInputOptions: inputOptions,
                     decodeOptions: options
                 )
+
+                // Persist the resolved local model folder only after the model has been used.
+                if let modelFolder = whisper.modelFolder {
+                    UserDefaults.standard.set(modelFolder.path, forKey: "SubForge.cachedWhisperModelPath")
+                }
                 try Task.checkCancellation()
 
                 let cues = results.flatMap { result in
@@ -97,6 +122,18 @@ final class SubtitleViewModel: ObservableObject {
                 status = "Processing failed."
             }
         }
+    }
+
+    private func modelStorageDirectory() throws -> URL {
+        let applicationSupport = try FileManager.default.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )
+        let directory = applicationSupport.appendingPathComponent("SubForge/WhisperKit", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
     }
 
     private func copyToTemporaryDirectory(_ source: URL) throws -> URL {
