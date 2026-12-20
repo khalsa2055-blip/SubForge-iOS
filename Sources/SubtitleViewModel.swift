@@ -132,9 +132,9 @@ final class SubtitleViewModel: ObservableObject {
                         download: false
                     )
                 } else {
-                    // Multilingual base model: balanced download size and recognition quality.
+                    // Multilingual small model: prioritize recognition quality over download size.
                     whisper = try await WhisperKit(
-                        model: "base",
+                        model: "small",
                         downloadBase: modelDirectory,
                         tokenizerFolder: modelDirectory
                     )
@@ -176,13 +176,14 @@ final class SubtitleViewModel: ObservableObject {
                 }
                 try Task.checkCancellation()
 
-                let cues = results.flatMap { result in
+                let rawCues = results.flatMap { result in
                     result.segments.compactMap { segment -> SubtitleCue? in
-                        let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !text.isEmpty else { return nil }
+                        let text = SRTFormatter.cleanText(segment.text)
+                        guard !text.isEmpty, segment.noSpeechProb < 0.80 else { return nil }
                         return SubtitleCue(start: segment.start, end: segment.end, text: text)
                     }
-                }.sorted { $0.start < $1.start }
+                }
+                let cues = SRTFormatter.normalize(rawCues, duration: Float(audioDuration))
 
                 guard !cues.isEmpty else {
                     throw NSError(domain: "SubForge", code: 2, userInfo: [NSLocalizedDescriptionKey: "No speech was detected in this video."])
