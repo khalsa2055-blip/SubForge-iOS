@@ -115,7 +115,11 @@ final class SubtitleViewModel: ObservableObject {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("m4a")
         session.outputURL = output
         session.outputFileType = .m4a
-        await session.export()
+        await withCheckedContinuation { continuation in
+            session.exportAsynchronously {
+                continuation.resume()
+            }
+        }
         if session.status != .completed {
             throw session.error ?? NSError(domain: "SubForge", code: 4, userInfo: [NSLocalizedDescriptionKey: "Audio extraction failed."])
         }
