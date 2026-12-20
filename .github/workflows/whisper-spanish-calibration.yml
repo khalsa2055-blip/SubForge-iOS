@@ -1,0 +1,96 @@
+name: Whisper Spanish Translation Calibration
+
+on:
+  push:
+    branches: [main, diagnostic/spanish-translation]
+    paths:
+      - 'Tools/WhisperEval/**'
+      - '.github/workflows/whisper-spanish-calibration.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+
+      - name: Cache WhisperKit non-Turbo large-v3 model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
+          key: whisperkit-large-v3-947MB-v1.2-macos15
+
+      - name: Generate Spanish-only reference video
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+
+          SPANISH_VOICE="$(say -v '?' | awk 'tolower($2) ~ /^es[_-]/ {print $1; exit}')"
+          if [[ -z "$SPANISH_VOICE" ]]; then
+            echo "No Spanish macOS speech voice is installed; refusing to run a mislabeled test." >&2
+            exit 1
+          fi
+
+          echo "Spanish voice: $SPANISH_VOICE"
+          say -v "$SPANISH_VOICE" -r 120 -f Tools/WhisperEval/reference-spanish.txt -o output/spanish.aiff
+
+          ffmpeg -hide_banner -loglevel error -y \
+            -i output/spanish.aiff -ac 1 -ar 16000 -c:a pcm_s16le output/spanish.wav
+
+          audio_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/spanish.wav)"
+          awk -v duration="$audio_duration" 'BEGIN { exit !(duration >= 20 && duration <= 180) }' || {
+            echo "Unexpected Spanish reference duration: $audio_duration seconds." >&2
+            exit 1
+          }
+
+          ffmpeg -hide_banner -loglevel error -y \
+            -f lavfi -i 'color=c=0x182334:s=1280x720:r=1' \
+            -i output/spanish.wav -shortest \
+            -c:v libx264 -preset veryfast -tune stillimage -pix_fmt yuv420p \
+            -c:a aac -b:a 128k -movflags +faststart \
+            output/Whisper-Spanish-Only-Test.mp4
+
+          video_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/Whisper-Spanish-Only-Test.mp4)"
+          printf 'Audio duration: %s seconds\nVideo duration: %s seconds\nSpanish voice: %s\n' \
+            "$audio_duration" "$video_duration" "$SPANISH_VOICE" | tee output/test-details.txt
+
+          test -s output/Whisper-Spanish-Only-Test.mp4
+          test -s Tools/WhisperEval/reference-spanish.txt
+          test -s Tools/WhisperEval/reference-spanish-translation.txt
+
+      - name: Compare automatic detection with forced Spanish translation
+        working-directory: Tools/WhisperEval
+        run: |
+          swift run -c release WhisperEval \
+            ../../output/Whisper-Spanish-Only-Test.mp4 \
+            reference-spanish-translation.txt \
+            ../../output/evaluation \
+            spanish-calibration \
+            large-v3_947MB
+
+      - name: Upload Spanish-only video, references, metrics, and hypotheses
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-spanish-only-calibration
+          path: |
+            output/Whisper-Spanish-Only-Test.mp4
+            output/test-details.txt
+            Tools/WhisperEval/reference-spanish.txt
+            Tools/WhisperEval/reference-spanish-translation.txt
+            output/evaluation/**
+          if-no-files-found: warn
+          retention-days: 30
