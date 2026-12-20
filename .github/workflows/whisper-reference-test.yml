@@ -1,11 +1,7 @@
 name: Whisper Accuracy Calibration (5-Minute Mixed Speech)
 
-# Short mixed-language calibration so accuracy can be measured without a multi-hour run.
+# Run this accuracy benchmark manually; it is intentionally separate from routine iOS builds.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'Tools/WhisperEval/**'
   workflow_dispatch:
 
 permissions:
