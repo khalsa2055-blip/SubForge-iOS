@@ -98,6 +98,25 @@ struct ContentView: View {
                         .padding(.horizontal)
                 }
 
+                if !model.srtText.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Transcript and subtitles")
+                            .font(.headline)
+                        Text("You can correct the text before exporting.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextEditor(text: $model.srtText)
+                            .font(.system(.footnote, design: .monospaced))
+                            .frame(minHeight: 180)
+                            .padding(6)
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                            }
+                    }
+                    .padding(.horizontal)
+                }
+
                 if model.canExport {
                     Button {
                         showingExporter = true
