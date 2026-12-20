@@ -82,7 +82,9 @@ func score(_ ref: [String], _ hyp: [String]) -> Counts {
         let start = Date()
         let result = try await kit.transcribe(audioPath: audio, audioInputOptions: input, decodeOptions: options)
         let elapsed = Date().timeIntervalSince(start)
-        let recognized = result.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let segments = result.flatMap { $0.segments }
+        let recognized = segments.map { $0.text }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        print("RETURNED SEGMENTS: \(segments.count)")
         guard !recognized.isEmpty else { throw NSError(domain: "WhisperEval", code: 3, userInfo: [NSLocalizedDescriptionKey: "No recognized text"]) }
         let hypWords = tokens(recognized), c = score(referenceWords, hypWords)
         let errorCount = c.substitutions + c.deletions + c.insertions
