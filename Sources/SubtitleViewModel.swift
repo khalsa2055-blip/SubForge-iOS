@@ -25,7 +25,10 @@ final class SubtitleViewModel: ObservableObject {
         case .failure(let error):
             errorMessage = error.localizedDescription
         case .success(let urls):
-            guard let url = urls.first else { return }
+            guard let url = urls.first else {
+                status = "No video selected."
+                return
+            }
             videoName = url.lastPathComponent
             srtText = ""
             beginProcessing(url)
@@ -54,6 +57,8 @@ final class SubtitleViewModel: ObservableObject {
                 status = "Preparing video…"
                 let localVideo = try copyToTemporaryDirectory(pickedURL)
                 defer { try? FileManager.default.removeItem(at: localVideo) }
+                try await validateVideoFile(at: localVideo)
+                try Task.checkCancellation()
                 let audioURL = try await extractAudio(from: localVideo)
                 defer { try? FileManager.default.removeItem(at: audioURL) }
                 try Task.checkCancellation()
@@ -134,6 +139,28 @@ final class SubtitleViewModel: ObservableObject {
         let directory = applicationSupport.appendingPathComponent("SubForge/WhisperKit", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
+    }
+
+    private func validateVideoFile(at url: URL) async throws {
+        let asset = AVURLAsset(url: url)
+        do {
+            let videoTracks = try await asset.loadTracks(withMediaType: .video)
+            guard !videoTracks.isEmpty else {
+                throw NSError(
+                    domain: "SubForge",
+                    code: 5,
+                    userInfo: [NSLocalizedDescriptionKey: "The selected file does not contain a video track. Choose an MP4 or MOV video."]
+                )
+            }
+        } catch let error as NSError where error.domain == "SubForge" {
+            throw error
+        } catch {
+            throw NSError(
+                domain: "SubForge",
+                code: 6,
+                userInfo: [NSLocalizedDescriptionKey: "This video format could not be opened. Try an MP4 or MOV file. Details: \\(error.localizedDescription)"]
+            )
+        }
     }
 
     private func copyToTemporaryDirectory(_ source: URL) throws -> URL {
