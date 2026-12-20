@@ -33,12 +33,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          VOICE="$(say -v '?' | awk '$2 ~ /^en_US/ {print $1; exit}')"
+          # Prefer a natural US English voice. Do not select the first en_US voice:
+          # macOS may list novelty voices such as Albert before natural narration voices.
+          VOICE=""
+          for candidate in Alex Samantha Tom Victoria; do
+            if say -v "$candidate" -r 120 "This is a clear speech recognition reference recording." -o output/voice-check.aiff >/dev/null 2>&1; then
+              VOICE="$candidate"
+              break
+            fi
+          done
           if [[ -z "$VOICE" ]]; then
-            echo 'No US English macOS speech voice is available.' >&2
+            VOICE="$(say -v '?' | awk '$2 ~ /^en_US/ && $1 !~ /^(Albert|Whisper|Zarvox|Bells|Boing|Bubbles|Cellos|Good|Bad|Organ)$/ {print $1; exit}')"
+          fi
+          if [[ -z "$VOICE" ]]; then
+            echo 'No suitable US English macOS speech voice is available.' >&2
             exit 1
           fi
-          echo "Using macOS voice: $VOICE"
+          echo "Using natural macOS voice: $VOICE"
           say -v "$VOICE" -r 120 -f Tools/WhisperEval/reference.txt -o output/reference.aiff
           ffmpeg -hide_banner -loglevel error -y -i output/reference.aiff -ac 1 -ar 16000 -c:a pcm_s16le output/reference.wav
           ffmpeg -hide_banner -loglevel error -y \
