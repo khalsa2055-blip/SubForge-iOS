@@ -73,23 +73,60 @@ struct ContentView: View {
                 }
 
                 if model.isWorking {
-                    VStack(spacing: 10) {
-                        HStack {
-                            Text(model.status)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Live transcription")
+                                    .font(.headline)
+                                Text(model.status)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
                             Text("\(Int(model.progress * 100))%")
                                 .font(.headline.monospacedDigit())
                                 .foregroundStyle(.cyan)
                         }
+
                         ProgressView(value: model.progress)
                             .tint(.cyan)
-                        Text("Progress is based on WhisperKit's completed audio decoding windows.")
+
+                        if model.totalAudioSeconds > 0 {
+                            Text("Audio position: \(SRTFormatter.timestamp(model.reachedAudioSeconds)) / \(SRTFormatter.timestamp(model.totalAudioSeconds))")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if !model.liveTranscriptText.isEmpty || !model.livePartialText.isEmpty {
+                            Text("Latest recognized text")
+                                .font(.subheadline.bold())
+
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    if !model.liveTranscriptText.isEmpty {
+                                        Text(model.liveTranscriptText)
+                                            .font(.system(.footnote, design: .monospaced))
+                                            .foregroundStyle(.primary)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    if !model.livePartialText.isEmpty {
+                                        Text(model.livePartialText)
+                                            .font(.system(.footnote, design: .monospaced))
+                                            .foregroundStyle(.cyan)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                .padding(10)
+                            }
+                            .frame(height: 180)
+                            .background(.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                        }
+
+                        Text("Confirmed lines appear above; the blue line is the text currently being decoded.")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, 22)
                 } else if !model.status.isEmpty {
                     Text(model.status)
                         .font(.footnote)
