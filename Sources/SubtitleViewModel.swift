@@ -158,7 +158,7 @@ final class SubtitleViewModel: ObservableObject {
             throw NSError(
                 domain: "SubForge",
                 code: 6,
-                userInfo: [NSLocalizedDescriptionKey: "This video format could not be opened. Try an MP4 or MOV file. Details: \\(error.localizedDescription)"]
+                userInfo: [NSLocalizedDescriptionKey: "This video format could not be opened. Try an MP4 or MOV file. Details: \(error.localizedDescription)"]
             )
         }
     }
