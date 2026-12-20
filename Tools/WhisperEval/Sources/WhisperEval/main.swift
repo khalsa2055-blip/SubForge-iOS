@@ -49,6 +49,7 @@ struct EditCounts {
     var insertions = 0
 }
 
+// Keep this filter aligned with Sources/SRTDocument.swift so benchmark and app score the same text.
 func segmentRejectionReason(_ segment: TranscriptionSegment) -> String? {
     let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return "empty" }
