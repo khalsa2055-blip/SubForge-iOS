@@ -286,14 +286,16 @@ final class SubtitleViewModel: ObservableObject {
 
                 srtText = SRTFormatter.make(entries: cues)
                 liveCues = Array(cues.suffix(18))
-                reachedAudioSeconds = Float(audioDuration)
+                let lastSubtitleTime = cues.map(\.end).max() ?? 0
+                // This label represents the last confirmed subtitle, not file completion.
+                // Do not move it to the end of the audio when Whisper left a gap.
+                reachedAudioSeconds = lastSubtitleTime
                 liveTranscriptText = cues.suffix(18).map {
                     "\(SRTFormatter.timestamp($0.start))  \($0.text)"
                 }.joined(separator: "\n")
                 livePartialText = ""
                 estimatedRemainingSeconds = nil
                 transcriptionStartedAt = nil
-                let lastSubtitleTime = cues.map(\.end).max() ?? 0
                 let subtitleCoverage = SRTFormatter.timestamp(lastSubtitleTime)
                 let audioLength = SRTFormatter.timestamp(Float(audioDuration))
                 let videoLength = SRTFormatter.timestamp(Float(sourceVideoDuration))
