@@ -98,7 +98,7 @@ struct ContentView: View {
             .fileExporter(
                 isPresented: $showingExporter,
                 document: SRTDocument(text: model.srtText),
-                contentType: .plainText,
+                contentType: UTType(filenameExtension: "srt") ?? .plainText,
                 defaultFilename: model.outputFilename
             ) { result in
                 if case .success = result { model.status = "SRT exported successfully." }
