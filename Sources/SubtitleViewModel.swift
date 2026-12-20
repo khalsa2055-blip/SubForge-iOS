@@ -111,6 +111,11 @@ final class SubtitleViewModel: ObservableObject {
             do {
                 status = "Preparing video…"
                 try await validateVideoFile(at: localVideo)
+                let sourceVideoAsset = AVURLAsset(url: localVideo)
+                let sourceVideoDuration = try await sourceVideoAsset.load(.duration).seconds
+                guard sourceVideoDuration.isFinite, sourceVideoDuration > 0 else {
+                    throw NSError(domain: "SubForge", code: 8, userInfo: [NSLocalizedDescriptionKey: "The selected video has an invalid duration."])
+                }
                 try Task.checkCancellation()
                 let audioURL = try await extractAudio(from: localVideo)
                 defer { try? FileManager.default.removeItem(at: audioURL) }
@@ -210,8 +215,9 @@ final class SubtitleViewModel: ObservableObject {
                 let lastSubtitleTime = cues.map(\.end).max() ?? 0
                 let subtitleCoverage = SRTFormatter.timestamp(lastSubtitleTime)
                 let audioLength = SRTFormatter.timestamp(Float(audioDuration))
+                let videoLength = SRTFormatter.timestamp(Float(sourceVideoDuration))
                 progress = 1
-                status = "Ready — \(cues.count) lines; subtitles reach \(subtitleCoverage) of \(audioLength) audio. (\(returnedSegmentCount) model segments; \(rejectedAsNoSpeech) high no-speech segments skipped.)"
+                status = "Ready — \(cues.count) lines; subtitles reach \(subtitleCoverage). Audio: \(audioLength); video: \(videoLength). (\(returnedSegmentCount) model segments; \(rejectedAsNoSpeech) high no-speech segments skipped.)"
             } catch is CancellationError {
                 status = "Cancelled."
             } catch {
