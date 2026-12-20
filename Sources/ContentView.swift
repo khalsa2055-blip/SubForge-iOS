@@ -5,6 +5,9 @@ struct ContentView: View {
     @StateObject private var model = SubtitleViewModel()
     @State private var showingImporter = false
     @State private var showingExporter = false
+    @State private var isDropTargeted = false
+
+    private let videoTypes: [UTType] = [.movie, .video, .mpeg4Movie, .quickTimeMovie]
 
     var body: some View {
         NavigationStack {
@@ -21,6 +24,33 @@ struct ContentView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
 
+                VStack(spacing: 12) {
+                    Image(systemName: isDropTargeted ? "arrow.down.to.line" : "hand.draw")
+                        .font(.system(size: 34, weight: .medium))
+                        .foregroundStyle(.cyan)
+                    Text(isDropTargeted ? "Release to import video" : "Drag a video here")
+                        .font(.headline)
+                    Text("In Files, touch and hold the video, drag it into SubForge, then release.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, minHeight: 150)
+                .padding(16)
+                .background(isDropTargeted ? Color.cyan.opacity(0.16) : Color.cyan.opacity(0.06),
+                            in: RoundedRectangle(cornerRadius: 18))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 18)
+                        .strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                        .foregroundStyle(isDropTargeted ? Color.cyan : Color.secondary.opacity(0.45))
+                }
+                .padding(.horizontal)
+                .contentShape(RoundedRectangle(cornerRadius: 18))
+                .onDrop(of: videoTypes, isTargeted: $isDropTargeted) { providers in
+                    model.handleDrop(providers: providers)
+                }
+                .disabled(model.isWorking)
+
                 Button {
                     showingImporter = true
                 } label: {
@@ -33,7 +63,6 @@ struct ContentView: View {
                 }
                 .disabled(model.isWorking)
                 .padding(.horizontal)
-
 
                 if let name = model.videoName {
                     Label(name, systemImage: "video")
@@ -99,18 +128,9 @@ struct ContentView: View {
                 if case .success = result { model.status = "SRT exported successfully." }
                 if case let .failure(error) = result { model.status = error.localizedDescription }
             }
-            .alert("Something went wrong", isPresented: Binding(
-                get: { model.errorMessage != nil },
-                set: { if !$0 { model.errorMessage = nil } }
-            )) {
-                Button("OK", role: .cancel) { model.errorMessage = nil }
-            } message: {
-                Text(model.errorMessage ?? "")
-            }
-            // Attach the document picker to the root container, not the button.
             .fileImporter(
                 isPresented: $showingImporter,
-                allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie],
+                allowedContentTypes: videoTypes,
                 allowsMultipleSelection: false,
                 onCompletion: { result in
                     model.handleImport(result)
@@ -119,6 +139,14 @@ struct ContentView: View {
                     model.status = "No video selected."
                 }
             )
+            .alert("Something went wrong", isPresented: Binding(
+                get: { model.errorMessage != nil },
+                set: { if !$0 { model.errorMessage = nil } }
+            )) {
+                Button("OK", role: .cancel) { model.errorMessage = nil }
+            } message: {
+                Text(model.errorMessage ?? "")
+            }
         }
     }
 }
