@@ -44,6 +44,29 @@ struct SegmentDiagnostic: Codable {
     let rejectionReason: String?
 }
 
+struct LanguageReferenceRange: Codable {
+    let languageCode: String
+    let languageName: String
+    let startSeconds: Double
+    let endSeconds: Double
+    let referenceEnglish: String
+}
+
+struct LanguageCalibrationMetrics: Codable {
+    let languageCode: String
+    let languageName: String
+    let startSeconds: Double
+    let endSeconds: Double
+    let referenceWords: Int
+    let recognizedWords: Int
+    let substitutions: Int
+    let deletions: Int
+    let insertions: Int
+    let wordErrorRatePercent: Double
+    let wordMatchPercent: Double
+    let hypothesis: String
+}
+
 struct EditCounts {
     var substitutions = 0
     var deletions = 0
@@ -176,9 +199,9 @@ struct TestMode {
 @main
 struct WhisperEval {
     static func main() async throws {
-        guard (4...6).contains(CommandLine.arguments.count) else {
+        guard (4...7).contains(CommandLine.arguments.count) else {
             throw NSError(domain: "WhisperEval", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|all] [model]"
+                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|multilingual-calibration|all] [model] [language-ranges.json]"
             ])
         }
 
@@ -194,7 +217,8 @@ struct WhisperEval {
             audioURL = inputURL
         }
         let requestedMode = CommandLine.arguments.count >= 5 ? CommandLine.arguments[4] : "all"
-        let requestedModel = CommandLine.arguments.count == 6 ? CommandLine.arguments[5] : "small"
+        let requestedModel = CommandLine.arguments.count >= 6 ? CommandLine.arguments[5] : "small"
+        let languageManifestPath = CommandLine.arguments.count >= 7 ? CommandLine.arguments[6] : nil
 
         let referenceText = try String(contentsOfFile: referencePath, encoding: .utf8)
         let referenceWords = normalizeTokens(referenceText)
@@ -245,6 +269,7 @@ struct WhisperEval {
         let selectedModes = modes.filter {
             requestedMode == "all" ||
             (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
+            (requestedMode == "multilingual-calibration" && calibrationModes.contains($0.name)) ||
             (requestedMode == "spanish-calibration" && spanishCalibrationModes.contains($0.name)) ||
             $0.name == requestedMode
         }
@@ -384,6 +409,71 @@ struct WhisperEval {
                 to: outputDirectory.appendingPathComponent("\(mode.name)-segment-diagnostics.json"),
                 options: .atomic
             )
+
+            // Score each timed source-language section independently so an English
+            // section cannot hide poor translation quality in another language.
+            if let languageManifestPath {
+                let manifestURL = URL(fileURLWithPath: languageManifestPath)
+                let languageRanges = try JSONDecoder().decode(
+                    [LanguageReferenceRange].self,
+                    from: Data(contentsOf: manifestURL)
+                )
+                var languageMetrics: [LanguageCalibrationMetrics] = []
+                for languageRange in languageRanges {
+                    let sectionSegments = acceptedSegments.filter { segment in
+                        let midpoint = (Double(segment.start) + Double(segment.end)) / 2.0
+                        return midpoint >= languageRange.startSeconds &&
+                            midpoint < languageRange.endSeconds
+                    }
+                    let sectionHypothesis = sectionSegments.map(\.text).joined(separator: " ")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let sectionReferenceWords = normalizeTokens(languageRange.referenceEnglish)
+                    let sectionHypothesisWords = normalizeTokens(sectionHypothesis)
+                    let sectionCounts = editCounts(
+                        reference: sectionReferenceWords,
+                        hypothesis: sectionHypothesisWords
+                    )
+                    let sectionErrors = sectionCounts.substitutions +
+                        sectionCounts.deletions + sectionCounts.insertions
+                    let sectionWER = sectionReferenceWords.isEmpty
+                        ? 1.0
+                        : Double(sectionErrors) / Double(sectionReferenceWords.count)
+                    let metric = LanguageCalibrationMetrics(
+                        languageCode: languageRange.languageCode,
+                        languageName: languageRange.languageName,
+                        startSeconds: languageRange.startSeconds,
+                        endSeconds: languageRange.endSeconds,
+                        referenceWords: sectionReferenceWords.count,
+                        recognizedWords: sectionHypothesisWords.count,
+                        substitutions: sectionCounts.substitutions,
+                        deletions: sectionCounts.deletions,
+                        insertions: sectionCounts.insertions,
+                        wordErrorRatePercent: sectionWER * 100.0,
+                        wordMatchPercent: max(0.0, 1.0 - sectionWER) * 100.0,
+                        hypothesis: sectionHypothesis
+                    )
+                    languageMetrics.append(metric)
+                    try sectionHypothesis.write(
+                        to: outputDirectory.appendingPathComponent(
+                            "\(languageRange.languageCode)-english-hypothesis.txt"
+                        ),
+                        atomically: true,
+                        encoding: .utf8
+                    )
+                    print(String(
+                        format: "LANGUAGE %@ (%@): %.2f%% match | %d/%d words",
+                        languageRange.languageCode,
+                        languageRange.languageName,
+                        metric.wordMatchPercent,
+                        metric.recognizedWords,
+                        metric.referenceWords
+                    ))
+                }
+                try encoder.encode(languageMetrics).write(
+                    to: outputDirectory.appendingPathComponent("multilingual-language-metrics.json"),
+                    options: .atomic
+                )
+            }
 
             print("MODEL: \(requestedModel)")
             print("RESULTS: \(results.count)")
