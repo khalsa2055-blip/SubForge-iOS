@@ -102,7 +102,7 @@ final class SRTFormatterTests: XCTestCase {
         let result = SRTFormatter.normalize(source, duration: 1800)
         XCTAssertEqual(result.count, 1200)
         XCTAssertEqual(result.first?.start, 0)
-        XCTAssertEqual(result.last?.end ?? 0, 1799.6, accuracy: 0.001)
+        XCTAssertEqual(Double(result.last?.end ?? 0), 1799.6, accuracy: 0.001)
         XCTAssertTrue(result.allSatisfy { $0.start >= 0 && $0.end <= 1800 && $0.end > $0.start })
         for index in 1..<result.count {
             XCTAssertGreaterThanOrEqual(result[index].start, result[index - 1].end)
