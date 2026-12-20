@@ -11,8 +11,13 @@ final class SubtitleViewModel: ObservableObject {
     @Published var progress: Double = 0
     @Published var isWorking = false
     @Published var srtText = ""
+    @Published var liveTranscriptText = ""
+    @Published var livePartialText = ""
+    @Published var reachedAudioSeconds: Float = 0
+    @Published var totalAudioSeconds: Float = 0
     @Published var errorMessage: String?
 
+    private var liveCues: [SubtitleCue] = []
     private var task: Task<Void, Never>?
 
     var canExport: Bool { !srtText.isEmpty && !isWorking }
@@ -103,6 +108,11 @@ final class SubtitleViewModel: ObservableObject {
             isWorking = true
             progress = 0
             errorMessage = nil
+            liveTranscriptText = ""
+            livePartialText = ""
+            reachedAudioSeconds = 0
+            totalAudioSeconds = 0
+            liveCues = []
             defer {
                 isWorking = false
                 try? FileManager.default.removeItem(at: localVideo)
@@ -154,27 +164,52 @@ final class SubtitleViewModel: ObservableObject {
                 let inputOptions = AudioInputOptions(
                     audioLoadingMode: .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
                 )
-                let options = DecodingOptions(task: .translate)
+                var options = DecodingOptions(task: .translate)
                 let audioAsset = AVURLAsset(url: audioURL)
                 let audioDuration = try await audioAsset.load(.duration).seconds
                 guard audioDuration.isFinite, audioDuration > 0 else {
                     throw NSError(domain: "SubForge", code: 7, userInfo: [NSLocalizedDescriptionKey: "The extracted audio has an invalid duration."])
                 }
-                let expectedWindows = max(1, Int(ceil(audioDuration / 30.0)))
+                totalAudioSeconds = Float(audioDuration)
+                options.wordTimestamps = true
+
+                // WhisperKit publishes completed, absolutely timed segments as each
+                // decoding window finishes. Use those for a trustworthy audio position
+                // and keep the latest confirmed lines visible during processing.
+                whisper.segmentDiscoveryCallback = { [weak self] segments in
+                    let discoveredCues = segments
+                        .filter { $0.noSpeechProb < 0.95 }
+                        .flatMap { SRTFormatter.cues(from: $0) }
+
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isWorking else { return }
+                        self.liveCues = SRTFormatter.normalize(
+                            self.liveCues + discoveredCues,
+                            duration: Float(audioDuration)
+                        )
+                        let latestTime = self.liveCues.map { $0.end }.max() ?? 0
+                        self.reachedAudioSeconds = max(self.reachedAudioSeconds, latestTime)
+                        self.liveTranscriptText = self.liveCues.suffix(18).map {
+                            "\(SRTFormatter.timestamp($0.start))  \($0.text)"
+                        }.joined(separator: "\n")
+                        self.livePartialText = ""
+
+                        let fraction = min(1.0, max(0.0, Double(self.reachedAudioSeconds) / audioDuration))
+                        self.progress = max(self.progress, min(0.95, 0.15 + fraction * 0.80))
+                    }
+                }
                 let results = try await whisper.transcribe(
                     audioPath: audioURL.path,
                     audioInputOptions: inputOptions,
                     decodeOptions: options,
                     callback: { [weak self] update in
-                        // WhisperKit reports decoding-window updates. Estimate how much
-                        // of the source audio has been heard; reserve the final 5% for
-                        // assembling and validating the exported subtitle file.
-                        let completedWindows = max(0, update.windowId + 1)
-                        let fraction = min(1.0, Double(completedWindows) / Double(expectedWindows))
-                        let reportedProgress = min(0.95, 0.15 + (fraction * 0.80))
-                        Task { @MainActor in
+                        // WhisperKit updates this text token by token. Replace the
+                        // current draft instead of appending it, so revised tokens
+                        // never leave an older word stuck on screen.
+                        let partialText = SRTFormatter.cleanText(update.text)
+                        Task { @MainActor [weak self] in
                             guard let self, self.isWorking else { return }
-                            self.progress = max(self.progress, reportedProgress)
+                            self.livePartialText = partialText
                             self.status = "Listening and writing…"
                         }
                         return true
@@ -202,7 +237,7 @@ final class SubtitleViewModel: ObservableObject {
                             rejectedAsNoSpeech += 1
                             continue
                         }
-                        rawCues.append(SubtitleCue(start: segment.start, end: segment.end, text: text))
+                        rawCues.append(contentsOf: SRTFormatter.cues(from: segment))
                     }
                 }
                 let cues = SRTFormatter.normalize(rawCues, duration: Float(audioDuration))
@@ -212,12 +247,18 @@ final class SubtitleViewModel: ObservableObject {
                 }
 
                 srtText = SRTFormatter.make(entries: cues)
+                liveCues = cues
+                reachedAudioSeconds = Float(audioDuration)
+                liveTranscriptText = cues.suffix(18).map {
+                    "\(SRTFormatter.timestamp($0.start))  \($0.text)"
+                }.joined(separator: "\n")
+                livePartialText = ""
                 let lastSubtitleTime = cues.map(\.end).max() ?? 0
                 let subtitleCoverage = SRTFormatter.timestamp(lastSubtitleTime)
                 let audioLength = SRTFormatter.timestamp(Float(audioDuration))
                 let videoLength = SRTFormatter.timestamp(Float(sourceVideoDuration))
                 progress = 1
-                status = "Ready — \(cues.count) lines; subtitles reach \(subtitleCoverage). Audio: \(audioLength); video: \(videoLength). (\(returnedSegmentCount) model segments; \(rejectedAsNoSpeech) high no-speech segments skipped.)"
+                status = "Ready — \(cues.count) timed subtitle lines; subtitles reach \(subtitleCoverage). Audio: \(audioLength); video: \(videoLength). (\(returnedSegmentCount) model segments; \(rejectedAsNoSpeech) high no-speech segments skipped.)"
             } catch is CancellationError {
                 status = "Cancelled."
             } catch {
