@@ -70,9 +70,13 @@ final class SubtitleViewModel: ObservableObject {
             // The provider's temporary URL is valid only during this callback.
             // Copy it immediately before handing it to the asynchronous processor.
             do {
-                let localVideo = try self.copyToTemporaryDirectory(url)
+                let localVideo = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString)
+                    .appendingPathExtension(url.pathExtension.isEmpty ? "mp4" : url.pathExtension)
+                try FileManager.default.copyItem(at: url, to: localVideo)
+                let droppedName = url.lastPathComponent
                 Task { @MainActor in
-                    self.videoName = url.lastPathComponent
+                    self.videoName = droppedName
                     self.srtText = ""
                     self.beginProcessing(localVideo)
                 }
