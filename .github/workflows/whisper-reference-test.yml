@@ -1,4 +1,4 @@
-name: Whisper Accuracy A-B Diagnosis
+name: Whisper 30-Minute Mixed Benchmark
 
 on:
   push:
@@ -17,65 +17,111 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+
       - name: Show toolchain
         run: |
           xcodebuild -version
           swift --version
+
       - name: Install FFmpeg
         run: brew install ffmpeg
-      - name: Cache WhisperKit model
+
+      - name: Cache WhisperKit small model
         uses: actions/cache@v4
         with:
           path: Tools/WhisperEval/.cache/whisperkit-small
           key: whisperkit-small-v1.2-macos15
-      - name: Generate clean speech with exact reference
+
+      - name: Generate exact 30-minute mixed-language test video
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p output
-          # Prefer a natural US English voice. Do not select the first en_US voice:
-          # macOS may list novelty voices such as Albert before natural narration voices.
-          VOICE=""
+
+          ENGLISH_VOICE=""
           for candidate in Alex Samantha Tom Victoria; do
             if say -v "$candidate" -r 120 "This is a clear speech recognition reference recording." -o output/voice-check.aiff >/dev/null 2>&1; then
-              VOICE="$candidate"
+              ENGLISH_VOICE="$candidate"
               break
             fi
           done
-          if [[ -z "$VOICE" ]]; then
-            VOICE="$(say -v '?' | awk '$2 ~ /^en_US/ && $1 !~ /^(Albert|Whisper|Zarvox|Bells|Boing|Bubbles|Cellos|Good|Bad|Organ)$/ {print $1; exit}')"
-          fi
-          if [[ -z "$VOICE" ]]; then
-            echo 'No suitable US English macOS speech voice is available.' >&2
+          if [[ -z "$ENGLISH_VOICE" ]]; then
+            echo "No supported natural English voice was found." >&2
             exit 1
           fi
-          echo "Using natural macOS voice: $VOICE"
-          say -v "$VOICE" -r 120 -f Tools/WhisperEval/reference.txt -o output/reference.aiff
-          ffmpeg -hide_banner -loglevel error -y -i output/reference.aiff -ac 1 -ar 16000 -c:a pcm_s16le output/reference.wav
-          ffmpeg -hide_banner -loglevel error -y \
-            -f lavfi -i 'color=c=0x182334:s=1280x720:r=30' \
-            -i output/reference.wav -shortest \
-            -c:v libx264 -tune stillimage -pix_fmt yuv420p \
-            -c:a aac -b:a 128k -movflags +faststart output/Whisper-Reference-Test.mp4
-          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 output/reference.wav | tee output/audio-duration.txt
-          cp Tools/WhisperEval/reference.txt output/reference.txt
-      - name: Compare task and loading modes against exact reference
+
+          SPANISH_VOICE="$(say -v '?' | awk 'tolower($2) ~ /^es[_-]/ {print $1; exit}')"
+          if [[ -z "$SPANISH_VOICE" ]]; then
+            echo "No Spanish macOS speech voice is installed; refusing to label an English-only test as multilingual." >&2
+            say -v '?'
+            exit 1
+          fi
+
+          echo "English voice: $ENGLISH_VOICE"
+          echo "Spanish voice: $SPANISH_VOICE"
+
+          say -v "$ENGLISH_VOICE" -r 120 -f Tools/WhisperEval/reference.txt -o output/clear.aiff
+          say -v "$SPANISH_VOICE" -r 120 -f Tools/WhisperEval/reference-spanish.txt -o output/spanish.aiff
+          say -v "$ENGLISH_VOICE" -r 120 -f Tools/WhisperEval/reference-quiet.txt -o output/quiet.aiff
+          say -v "$ENGLISH_VOICE" -r 120 -f Tools/WhisperEval/reference-second-english.txt -o output/second-clear.aiff
+
+          for name in clear spanish quiet second-clear; do
+            ffmpeg -hide_banner -loglevel error -y -i "output/$name.aiff" -ac 1 -ar 16000 -c:a pcm_s16le "output/$name.wav"
+          done
+
+          # The quiet section is intentionally softer and has light pink noise.
+          ffmpeg -hide_banner -loglevel error -y             -i output/quiet.wav             -f lavfi -i "anoisesrc=color=pink:sample_rate=16000:amplitude=0.08"             -filter_complex "[0:a]volume=0.16[voice];[1:a]volume=0.25[noise];[voice][noise]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[out]"             -map "[out]" -ac 1 -ar 16000 -c:a pcm_s16le output/quiet-noisy.wav
+
+          : > output/concat.txt
+          : > output/reference.txt
+          for cycle in $(seq 1 6); do
+            for clip in clear.wav spanish.wav quiet-noisy.wav second-clear.wav; do
+              printf "file '%s/output/%s'\n" "$PWD" "$clip" >> output/concat.txt
+            done
+            for reference in reference.txt reference-spanish-translation.txt reference-quiet.txt reference-second-english.txt; do
+              cat "Tools/WhisperEval/$reference" >> output/reference.txt
+              printf '\n\n' >> output/reference.txt
+            done
+          done
+
+          ffmpeg -hide_banner -loglevel error -y             -f concat -safe 0 -i output/concat.txt             -ac 1 -ar 16000 -c:a pcm_s16le output/combined.wav
+
+          source_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/combined.wav)"
+          tempo_factor="$(awk -v duration="$source_duration" 'BEGIN { printf "%.8f", duration / 1800.0 }')"
+          awk -v factor="$tempo_factor" 'BEGIN { exit !(factor >= 0.5 && factor <= 2.0) }' || {
+            echo "Unable to safely normalize the generated cycle to 30 minutes (atempo=$tempo_factor)." >&2
+            exit 1
+          }
+
+          ffmpeg -hide_banner -loglevel error -y             -i output/combined.wav -af "atempo=$tempo_factor" -t 1800             -ac 1 -ar 16000 -c:a pcm_s16le output/reference.wav
+
+          actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/reference.wav)"
+          awk -v duration="$actual_duration" 'BEGIN { exit !(duration >= 1799.0 && duration <= 1801.0) }' || {
+            echo "Generated audio is not 30 minutes: $actual_duration seconds." >&2
+            exit 1
+          }
+
+          ffmpeg -hide_banner -loglevel error -y             -f lavfi -i 'color=c=0x182334:s=1280x720:r=1'             -i output/reference.wav -shortest             -c:v libx264 -preset veryfast -tune stillimage -pix_fmt yuv420p             -c:a aac -b:a 128k -movflags +faststart             output/Whisper-30-Minute-Mixed-Test.mp4
+
+          video_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/Whisper-30-Minute-Mixed-Test.mp4)"
+          printf 'Audio duration: %s seconds\nVideo duration: %s seconds\nTempo factor: %s\nReference words: %s\nEnglish voice: %s\nSpanish voice: %s\n'             "$actual_duration" "$video_duration" "$tempo_factor" "$(wc -w < output/reference.txt | tr -d ' ')" "$ENGLISH_VOICE" "$SPANISH_VOICE"             | tee output/test-details.txt
+          test -s output/Whisper-30-Minute-Mixed-Test.mp4
+          test -s output/reference.txt
+
+      - name: Run the app's WhisperKit translation mode
         working-directory: Tools/WhisperEval
         run: |
-          swift run -c release WhisperEval \
-            ../../output/reference.wav \
-            reference.txt \
-            ../../output/evaluation
-      - name: Upload audio, reference, all hypotheses, and comparison metrics
+          swift run -c release WhisperEval             ../../output/Whisper-30-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             incremental_translate_auto
+
+      - name: Upload 30-minute video, ground truth, and measured results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: subforge-whisper-ab-diagnosis
+          name: subforge-30-minute-mixed-test
           path: |
-            output/Whisper-Reference-Test.mp4
-            output/reference.wav
+            output/Whisper-30-Minute-Mixed-Test.mp4
             output/reference.txt
-            output/audio-duration.txt
+            output/test-details.txt
             output/evaluation/**
           if-no-files-found: warn
           retention-days: 30

@@ -207,18 +207,12 @@ struct ContentView: View {
                 if case .success = result { model.status = "SRT exported successfully." }
                 if case let .failure(error) = result { model.status = error.localizedDescription }
             }
-            .fileImporter(
-                isPresented: $showingImporter,
-                // Accept Files-provider video formats broadly; validate the actual video track after selection.
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: false,
-                onCompletion: { result in
+            .sheet(isPresented: $showingImporter) {
+                VideoFilePicker { result in
+                    showingImporter = false
                     model.handleImport(result)
-                },
-                onCancellation: {
-                    model.status = "No video selected."
                 }
-            )
+            }
             .alert("Something went wrong", isPresented: Binding(
                 get: { model.errorMessage != nil },
                 set: { if !$0 { model.errorMessage = nil } }

@@ -9,6 +9,7 @@ struct ModeMetrics: Codable {
     let resultCount: Int
     let segmentCount: Int
     let lastSegmentEndSeconds: Double
+    let subtitleCoveragePercent: Double
     let detectedLanguages: [String]
     let referenceWords: Int
     let recognizedWords: Int
@@ -36,6 +37,30 @@ func normalizeTokens(_ text: String) -> [String] {
     let range = NSRange(folded.startIndex..<folded.endIndex, in: folded)
     let normalized = regex.stringByReplacingMatches(in: folded, range: range, withTemplate: " ")
     return normalized.split(whereSeparator: \.isWhitespace).map(String.init)
+}
+
+func extractAppCompatibleAudio(from videoURL: URL, into outputDirectory: URL) async throws -> URL {
+    let asset = AVURLAsset(url: videoURL)
+    guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+        throw NSError(domain: "WhisperEval", code: 4, userInfo: [
+            NSLocalizedDescriptionKey: "Could not create the same M4A export session used by SubForge."
+        ])
+    }
+
+    let outputURL = outputDirectory.appendingPathComponent("app-compatible-extracted-audio.m4a")
+    session.outputURL = outputURL
+    session.outputFileType = .m4a
+    await withCheckedContinuation { continuation in
+        session.exportAsynchronously {
+            continuation.resume()
+        }
+    }
+    guard session.status == .completed else {
+        throw session.error ?? NSError(domain: "WhisperEval", code: 5, userInfo: [
+            NSLocalizedDescriptionKey: "AVFoundation could not extract audio from the test video."
+        ])
+    }
+    return outputURL
 }
 
 func editCounts(reference: [String], hypothesis: [String]) -> EditCounts {
@@ -92,16 +117,24 @@ struct TestMode {
 @main
 struct WhisperEval {
     static func main() async throws {
-        guard CommandLine.arguments.count == 4 else {
+        guard CommandLine.arguments.count == 4 || CommandLine.arguments.count == 5 else {
             throw NSError(domain: "WhisperEval", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Usage: WhisperEval audio.wav reference.txt output-directory"
+                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|all]"
             ])
         }
 
-        let audioPath = CommandLine.arguments[1]
+        let inputURL = URL(fileURLWithPath: CommandLine.arguments[1])
         let referencePath = CommandLine.arguments[2]
         let outputDirectory = URL(fileURLWithPath: CommandLine.arguments[3], isDirectory: true)
         try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+
+        let audioURL: URL
+        if ["mp4", "mov", "m4v", "qt"].contains(inputURL.pathExtension.lowercased()) {
+            audioURL = try await extractAppCompatibleAudio(from: inputURL, into: outputDirectory)
+        } else {
+            audioURL = inputURL
+        }
+        let requestedMode = CommandLine.arguments.count == 5 ? CommandLine.arguments[4] : "all"
 
         let referenceText = try String(contentsOfFile: referencePath, encoding: .utf8)
         let referenceWords = normalizeTokens(referenceText)
@@ -127,14 +160,21 @@ struct WhisperEval {
             TestMode(name: "fullfile_transcribe_english", task: .transcribe, language: "en", detectLanguage: false, incremental: false)
         ]
 
-        let asset = AVURLAsset(url: URL(fileURLWithPath: audioPath))
+        let asset = AVURLAsset(url: audioURL)
         let audioDuration = try await asset.load(.duration).seconds
         guard audioDuration.isFinite && audioDuration > 0 else {
             throw NSError(domain: "WhisperEval", code: 3, userInfo: [NSLocalizedDescriptionKey: "Invalid audio duration."])
         }
 
+        let selectedModes = modes.filter { requestedMode == "all" || $0.name == requestedMode }
+        guard !selectedModes.isEmpty else {
+            throw NSError(domain: "WhisperEval", code: 6, userInfo: [
+                NSLocalizedDescriptionKey: "Unknown mode '\(requestedMode)'. Choose one of: \(modes.map(\.name).joined(separator: ", ")), or all."
+            ])
+        }
+
         var allMetrics: [ModeMetrics] = []
-        for mode in modes {
+        for mode in selectedModes {
             print("")
             print("=== MODE: \(mode.name) ===")
             var options = DecodingOptions(
@@ -153,7 +193,7 @@ struct WhisperEval {
 
             let start = Date()
             let results = try await whisper.transcribe(
-                audioPath: audioPath,
+                audioPath: audioURL.path,
                 audioInputOptions: inputOptions,
                 decodeOptions: options
             )
@@ -169,6 +209,7 @@ struct WhisperEval {
             let wer = Double(errors) / Double(referenceWords.count)
             let wordMatch = max(0, 1.0 - wer) * 100.0
             let lastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
+            let subtitleCoveragePercent = min(100.0, max(0.0, lastEnd / audioDuration * 100.0))
             let languages = Array(Set(results.map(\.language))).sorted()
 
             let metrics = ModeMetrics(
@@ -178,6 +219,7 @@ struct WhisperEval {
                 resultCount: results.count,
                 segmentCount: orderedSegments.count,
                 lastSegmentEndSeconds: lastEnd,
+                subtitleCoveragePercent: subtitleCoveragePercent,
                 detectedLanguages: languages,
                 referenceWords: referenceWords.count,
                 recognizedWords: hypothesisWords.count,
@@ -206,6 +248,7 @@ struct WhisperEval {
             print("RESULTS: \(results.count)")
             print("SEGMENTS: \(orderedSegments.count)")
             print(String(format: "LAST SEGMENT END: %.2f / %.2f seconds", lastEnd, audioDuration))
+            print(String(format: "SUBTITLE COVERAGE: %.2f%%", subtitleCoveragePercent))
             print("LANGUAGES: \(languages.joined(separator: ", "))")
             print("REFERENCE WORDS: \(referenceWords.count)")
             print("RECOGNIZED WORDS: \(hypothesisWords.count)")
