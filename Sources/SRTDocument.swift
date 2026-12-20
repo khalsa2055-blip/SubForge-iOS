@@ -18,18 +18,62 @@ struct SRTDocument: FileDocument {
 
 enum SRTFormatter {
     static func timestamp(_ seconds: Float) -> String {
-        let milliseconds = max(0, Int((seconds * 1000).rounded()))
-        let hours = milliseconds / 3_600_000
-        let minutes = (milliseconds % 3_600_000) / 60_000
-        let secs = (milliseconds % 60_000) / 1000
-        let millis = milliseconds % 1000
-        return String(format: "%02d:%02d:%02d,%03d", hours, minutes, secs, millis)
+        let safe = seconds.isFinite ? max(0, seconds) : 0
+        let milliseconds = Int((Double(safe) * 1000).rounded())
+        return String(format: "%02d:%02d:%02d,%03d",
+                      milliseconds / 3_600_000,
+                      (milliseconds % 3_600_000) / 60_000,
+                      (milliseconds % 60_000) / 1000,
+                      milliseconds % 1000)
+    }
+
+    static func cleanText(_ raw: String) -> String {
+        var text = raw
+        if let regex = try? NSRegularExpression(pattern: "<\\\\|[^>]*\\\\|>") {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: " ")
+        }
+        text = text.replacingOccurrences(of: "\\u{FFFD}", with: "")
+        text = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.caseInsensitiveCompare("[BLANK_AUDIO]") == .orderedSame { return "" }
+        return text
+    }
+
+    static func normalize(_ entries: [SubtitleCue], duration: Float) -> [SubtitleCue] {
+        let limit = duration.isFinite ? max(0, duration) : Float.greatestFiniteMagnitude
+        let sorted = entries.map {
+            SubtitleCue(start: $0.start, end: $0.end, text: cleanText($0.text))
+        }.filter {
+            $0.start.isFinite && $0.end.isFinite && !$0.text.isEmpty
+        }.sorted {
+            $0.start == $1.start ? $0.end < $1.end : $0.start < $1.start
+        }
+
+        var output: [SubtitleCue] = []
+        for (index, cue) in sorted.enumerated() {
+            let start = min(limit, max(0, cue.start))
+            var end = min(limit, max(start, cue.end))
+            if index + 1 < sorted.count {
+                let nextStart = min(limit, max(0, sorted[index + 1].start))
+                if end > nextStart { end = max(start, nextStart) }
+            }
+            guard end > start else { continue }
+            if let previous = output.last,
+               previous.text.caseInsensitiveCompare(cue.text) == .orderedSame,
+               start <= previous.end + 0.15 {
+                output[output.count - 1] = SubtitleCue(start: previous.start, end: max(previous.end, end), text: previous.text)
+            } else {
+                output.append(SubtitleCue(start: start, end: end, text: cue.text))
+            }
+        }
+        return output
     }
 
     static func make(entries: [SubtitleCue]) -> String {
-        entries.enumerated().map { index, cue in
-            "\(index + 1)\n\(timestamp(cue.start)) --> \(timestamp(cue.end))\n\(cue.text.trimmingCharacters(in: .whitespacesAndNewlines))"
-        }.joined(separator: "\n\n") + (entries.isEmpty ? "" : "\n")
+        let normalized = normalize(entries, duration: Float.greatestFiniteMagnitude)
+        return normalized.enumerated().map { index, cue in
+            "\\(index + 1)\\n\\(timestamp(cue.start)) --> \\(timestamp(cue.end))\\n\\(cue.text)"
+        }.joined(separator: "\\n\\n") + (normalized.isEmpty ? "" : "\\n")
     }
 }
 
