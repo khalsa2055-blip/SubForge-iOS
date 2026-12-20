@@ -85,7 +85,7 @@ jobs:
             done
             for reference in reference.txt reference-spanish-translation.txt reference-quiet.txt reference-second-english.txt; do
               cat "Tools/WhisperEval/$reference" >> output/reference.txt
-              printf '\\n\\n' >> output/reference.txt
+              printf '\n\n' >> output/reference.txt
             done
           done
 
@@ -94,7 +94,7 @@ jobs:
           source_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/combined.wav)"
           tempo_factor="$(awk -v duration="$source_duration" 'BEGIN { printf "%.8f", duration / 300.0 }')"
           awk -v factor="$tempo_factor" 'BEGIN { exit !(factor >= 0.5 && factor <= 2.0) }' || {
-            echo "Unable to safely normalize the generated cycle to 30 minutes (atempo=$tempo_factor)." >&2
+            echo "Unable to safely normalize the generated cycle to 5 minutes (atempo=$tempo_factor)." >&2
             exit 1
           }
 
@@ -102,11 +102,11 @@ jobs:
 
           actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/reference.wav)"
           awk -v duration="$actual_duration" 'BEGIN { exit !(duration >= 299.0 && duration <= 301.0) }' || {
-            echo "Generated audio is not 30 minutes: $actual_duration seconds." >&2
+            echo "Generated audio is not 5 minutes: $actual_duration seconds." >&2
             exit 1
           }
 
-          ffmpeg -hide_banner -loglevel error -y             -f lavfi -i 'color=c=0x182334:s=1280x720:r=1'             -i output/reference.wav -t 1800 -shortest             -c:v libx264 -preset veryfast -tune stillimage -pix_fmt yuv420p             -c:a aac -b:a 128k -movflags +faststart             output/Whisper-5-Minute-Mixed-Test.mp4
+          ffmpeg -hide_banner -loglevel error -y             -f lavfi -i 'color=c=0x182334:s=1280x720:r=1'             -i output/reference.wav -t 300 -shortest             -c:v libx264 -preset veryfast -tune stillimage -pix_fmt yuv420p             -c:a aac -b:a 128k -movflags +faststart             output/Whisper-5-Minute-Mixed-Test.mp4
 
           video_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/Whisper-5-Minute-Mixed-Test.mp4)"
           awk -v duration="$video_duration" 'BEGIN { exit !(duration >= 299.0 && duration <= 301.0) }' || {
