@@ -1,0 +1,100 @@
+[
+  {
+    "code": "es",
+    "name": "Spanish",
+    "voicePrefix": "es",
+    "sourceText": "El transporte público conecta los barrios con las escuelas, los hospitales y los lugares de trabajo. Antes de cambiar una ruta, la ciudad estudia cuántas personas utilizan cada parada y cuánto dura cada viaje. El personal escucha a los pasajeros que necesitan rampas, horarios claros y espacios seguros. Cuando una calle se cierra por obras, los autobuses siguen una ruta temporal. El equipo informa a los viajeros de los cambios y comprueba si las nuevas paradas son fáciles de encontrar. Una buena planificación combina datos fiables con las opiniones de la comunidad.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long each journey takes. Staff listen to passengers who need ramps, clear schedules, and safe spaces. When a street closes for construction, buses follow a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with community feedback."
+  },
+  {
+    "code": "fr",
+    "name": "French",
+    "voicePrefix": "fr",
+    "sourceText": "Les transports publics relient les quartiers aux écoles, aux hôpitaux et aux lieux de travail. Avant de modifier un itinéraire, la ville étudie combien de personnes utilisent chaque arrêt et combien de temps dure chaque trajet. Le personnel écoute les voyageurs qui ont besoin de rampes, d’horaires clairs et d’espaces sûrs. Lorsqu’une rue ferme pour des travaux, les bus suivent un itinéraire temporaire. L’équipe informe les voyageurs des changements et vérifie si les nouveaux arrêts sont faciles à trouver. Une bonne planification associe des données fiables aux avis des habitants.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long each journey takes. Staff listen to travelers who need ramps, clear schedules, and safe spaces. When a street closes for construction, buses follow a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with residents' feedback."
+  },
+  {
+    "code": "de",
+    "name": "German",
+    "voicePrefix": "de",
+    "sourceText": "Der öffentliche Nahverkehr verbindet Wohnviertel mit Schulen, Krankenhäusern und Arbeitsplätzen. Bevor eine Strecke geändert wird, untersucht die Stadt, wie viele Menschen jede Haltestelle nutzen und wie lange eine Fahrt dauert. Die Mitarbeiter hören Fahrgästen zu, die Rampen, klare Fahrpläne und sichere Orte benötigen. Wenn eine Straße wegen Bauarbeiten gesperrt ist, fahren die Busse eine Umleitung. Das Team informiert die Reisenden über die Änderungen und prüft, ob die neuen Haltestellen leicht zu finden sind. Gute Planung verbindet zuverlässige Daten mit Rückmeldungen aus der Bevölkerung.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long each journey takes. Staff listen to passengers who need ramps, clear schedules, and safe places. When a street is closed for construction, buses take a detour. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with feedback from residents."
+  },
+  {
+    "code": "it",
+    "name": "Italian",
+    "voicePrefix": "it",
+    "sourceText": "Il trasporto pubblico collega i quartieri alle scuole, agli ospedali e ai luoghi di lavoro. Prima di cambiare un percorso, la città studia quante persone usano ogni fermata e quanto dura il viaggio. Il personale ascolta i passeggeri che hanno bisogno di rampe, orari chiari e spazi sicuri. Quando una strada viene chiusa per lavori, gli autobus seguono un percorso temporaneo. Il gruppo informa i viaggiatori sui cambiamenti e controlla se le nuove fermate sono facili da trovare. Una buona pianificazione unisce dati affidabili e opinioni della comunità.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long the journey takes. Staff listen to passengers who need ramps, clear schedules, and safe spaces. When a street is closed for construction, buses follow a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with community opinions."
+  },
+  {
+    "code": "pt",
+    "name": "Portuguese",
+    "voicePrefix": "pt",
+    "sourceText": "O transporte público liga os bairros às escolas, aos hospitais e aos locais de trabalho. Antes de mudar uma rota, a cidade estuda quantas pessoas utilizam cada paragem e quanto tempo demora cada viagem. Os funcionários escutam os passageiros que precisam de rampas, horários claros e espaços seguros. Quando uma rua fecha devido a obras, os autocarros seguem uma rota temporária. A equipa informa os passageiros sobre as mudanças e verifica se as novas paragens são fáceis de encontrar. Um bom planeamento combina dados fiáveis com opiniões da comunidade.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long each journey takes. Staff listen to passengers who need ramps, clear schedules, and safe spaces. When a street closes because of construction, buses follow a temporary route. The team informs passengers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with community opinions."
+  },
+  {
+    "code": "ru",
+    "name": "Russian",
+    "voicePrefix": "ru",
+    "sourceText": "Общественный транспорт связывает районы с учебными заведениями, больницами и местами работы. Перед изменением маршрута город изучает, сколько людей пользуются каждой остановкой и сколько времени занимает поездка. Сотрудники выслушивают пассажиров, которым нужны пандусы, понятное расписание и безопасные места. Когда улицу закрывают на ремонт, автобусы едут по временному маршруту. Команда сообщает пассажирам об изменениях и проверяет, легко ли найти новые остановки. Хорошее планирование объединяет надежные данные и отзывы жителей.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long a journey takes. Staff listen to passengers who need ramps, clear schedules, and safe places. When a street is closed for repairs, buses use a temporary route. The team tells passengers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with residents' feedback."
+  },
+  {
+    "code": "ar",
+    "name": "Arabic",
+    "voicePrefix": "ar",
+    "sourceText": "يربط النقل العام الأحياء بالمدارس والمستشفيات وأماكن العمل. قبل تغيير أي مسار، تدرس المدينة عدد الأشخاص الذين يستخدمون كل موقف والوقت الذي تستغرقه الرحلة. ويستمع الموظفون إلى الركاب الذين يحتاجون إلى منحدرات وجداول واضحة وأماكن آمنة. وعند إغلاق شارع بسبب أعمال البناء، تسلك الحافلات مسارًا مؤقتًا. ويُبلغ الفريق المسافرين بالتغييرات ويتأكد من سهولة العثور على المواقف الجديدة. يجمع التخطيط الجيد بين البيانات الموثوقة وآراء السكان.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long the journey takes. Staff listen to passengers who need ramps, clear schedules, and safe places. When a street closes for construction, buses take a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with residents' opinions."
+  },
+  {
+    "code": "ja",
+    "name": "Japanese",
+    "voicePrefix": "ja",
+    "sourceText": "公共交通機関は、地域と学校、病院、職場を結んでいます。路線を変更する前に、市は各停留所を何人が利用しているか、移動にどれくらい時間がかかるかを調べます。職員は、スロープや分かりやすい時刻表、安全な場所を必要とする乗客の声を聞きます。工事で道路が閉鎖されると、バスは一時的な経路を通ります。担当者は変更を利用者に知らせ、新しい停留所を簡単に見つけられるか確認します。良い計画には、信頼できるデータと地域の意見の両方が必要です。",
+    "englishReference": "Public transportation connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city checks how many people use each stop and how long the trip takes. Staff listen to passengers who need ramps, easy to understand schedules, and safe places. When a road closes for construction, buses use a temporary route. The team tells travelers about the changes and checks whether the new stops are easy to find. Good planning needs both reliable data and community feedback."
+  },
+  {
+    "code": "zh",
+    "name": "Chinese",
+    "voicePrefix": "zh",
+    "sourceText": "公共交通把社区与学校、医院和工作场所连接起来。调整线路之前，城市会调查每个车站有多少人使用，以及每次行程需要多长时间。工作人员会听取需要坡道、清晰时刻表和安全空间的乘客意见。道路因施工关闭时，公交车会改走临时路线。工作人员会通知乘客有关变化，并检查新车站是否容易找到。良好的规划既需要可靠的数据，也需要社区居民的反馈。",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city checks how many people use each stop and how long each trip takes. Staff listen to passengers who need ramps, clear schedules, and safe spaces. When a road closes for construction, buses use a temporary route. Staff tell passengers about the changes and check whether the new stops are easy to find. Good planning needs both reliable data and feedback from residents."
+  },
+  {
+    "code": "ko",
+    "name": "Korean",
+    "voicePrefix": "ko",
+    "sourceText": "대중교통은 주거 지역을 학교, 병원, 직장과 연결합니다. 노선을 바꾸기 전에 시에서는 각 정류장을 이용하는 사람의 수와 이동 시간을 조사합니다. 직원들은 경사로와 명확한 시간표, 안전한 공간이 필요한 승객들의 의견을 듣습니다. 공사로 도로가 폐쇄되면 버스는 임시 노선을 이용합니다. 담당자들은 변경 사항을 승객에게 알리고 새로운 정류장을 찾기 쉬운지 확인합니다. 좋은 계획에는 신뢰할 수 있는 자료와 지역 주민의 의견이 모두 필요합니다.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long the journey takes. Staff listen to passengers who need ramps, clear schedules, and safe spaces. When a road closes for construction, buses use a temporary route. The team informs passengers about the changes and checks whether the new stops are easy to find. Good planning needs both reliable data and residents' opinions."
+  },
+  {
+    "code": "hi",
+    "name": "Hindi",
+    "voicePrefix": "hi",
+    "sourceText": "सार्वजनिक परिवहन मोहल्लों को स्कूलों, अस्पतालों और कार्यस्थलों से जोड़ता है। किसी मार्ग को बदलने से पहले शहर यह अध्ययन करता है कि हर स्टॉप का उपयोग कितने लोग करते हैं और यात्रा में कितना समय लगता है। कर्मचारी उन यात्रियों की बात सुनते हैं जिन्हें रैंप, स्पष्ट समय-सारणी और सुरक्षित स्थान चाहिए। सड़क निर्माण के कारण बंद होने पर बसें अस्थायी मार्ग अपनाती हैं। टीम यात्रियों को बदलावों की जानकारी देती है और जाँचती है कि नए स्टॉप आसानी से मिल सकते हैं या नहीं। अच्छी योजना भरोसेमंद आँकड़ों और समुदाय की राय को जोड़ती है।",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long the journey takes. Staff listen to passengers who need ramps, clear schedules, and safe places. When a road closes for construction, buses use a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with community feedback."
+  },
+  {
+    "code": "nl",
+    "name": "Dutch",
+    "voicePrefix": "nl",
+    "sourceText": "Het openbaar vervoer verbindt wijken met scholen, ziekenhuizen en werkplekken. Voordat een route wordt gewijzigd, onderzoekt de stad hoeveel mensen elke halte gebruiken en hoe lang de reis duurt. Medewerkers luisteren naar reizigers die hellingen, duidelijke dienstregelingen en veilige plekken nodig hebben. Wanneer een straat door werkzaamheden wordt afgesloten, rijden bussen een tijdelijke route. Het team informeert reizigers over de veranderingen en controleert of de nieuwe haltes gemakkelijk te vinden zijn. Goede planning combineert betrouwbare gegevens met reacties uit de buurt.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long the journey takes. Staff listen to travelers who need ramps, clear schedules, and safe places. When a street is closed for construction, buses use a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with feedback from the community."
+  },
+  {
+    "code": "pl",
+    "name": "Polish",
+    "voicePrefix": "pl",
+    "sourceText": "Transport publiczny łączy dzielnice ze szkołami, szpitalami i miejscami pracy. Przed zmianą trasy miasto sprawdza, ile osób korzysta z każdego przystanku i ile trwa podróż. Pracownicy słuchają pasażerów, którzy potrzebują podjazdów, czytelnych rozkładów jazdy i bezpiecznych miejsc. Gdy ulica jest zamknięta z powodu remontu, autobusy jadą trasą tymczasową. Zespół informuje podróżnych o zmianach i sprawdza, czy nowe przystanki łatwo znaleźć. Dobre planowanie łączy wiarygodne dane z opiniami mieszkańców.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city checks how many people use each stop and how long the journey takes. Staff listen to passengers who need ramps, clear timetables, and safe places. When a street is closed for repairs, buses take a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with residents' opinions."
+  },
+  {
+    "code": "tr",
+    "name": "Turkish",
+    "voicePrefix": "tr",
+    "sourceText": "Toplu taşıma, mahalleleri okullara, hastanelere ve iş yerlerine bağlar. Bir güzergâh değiştirilmeden önce şehir, her durağı kaç kişinin kullandığını ve yolculuğun ne kadar sürdüğünü inceler. Görevliler rampalara, açık sefer saatlerine ve güvenli alanlara ihtiyaç duyan yolcuları dinler. Bir sokak inşaat nedeniyle kapatıldığında otobüsler geçici bir güzergâh kullanır. Ekip yolcuları değişiklikler hakkında bilgilendirir ve yeni durakların kolay bulunup bulunmadığını kontrol eder. İyi planlama güvenilir verileri toplumun görüşleriyle birleştirir.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long the journey takes. Staff listen to passengers who need ramps, clear timetables, and safe spaces. When a street is closed because of construction, buses use a temporary route. The team informs passengers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with community feedback."
+  }
+]
