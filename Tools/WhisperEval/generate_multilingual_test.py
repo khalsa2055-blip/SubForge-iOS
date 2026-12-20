@@ -92,7 +92,7 @@ for item in DATA:
         "referenceEnglish": item["englishReference"]
     })
     reference_blocks.append(item["englishReference"])
-    cursor += clip_duration
+    cursor += clip_duration + gap_seconds
 
 if len(available) < 2:
     raise SystemExit(
@@ -108,7 +108,6 @@ with concat_file.open("w", encoding="utf-8") as handle:
         if index < len(concat_entries) - 1:
             escaped_silence = str(silence.resolve()).replace("'", "'\\''")
             handle.write(f"file '{escaped_silence}'\\n")
-            cursor += gap_seconds
 
 combined = OUTPUT / "multilingual-combined.wav"
 subprocess.run([
