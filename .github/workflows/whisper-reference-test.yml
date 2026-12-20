@@ -1,11 +1,7 @@
 name: Whisper 30-Minute Mixed Benchmark
 
+# This test can take hours on hosted runners. Run it only when explicitly requested.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'Tools/WhisperEval/**'
-      - '.github/workflows/whisper-reference-test.yml'
   workflow_dispatch:
 
 permissions:
@@ -101,9 +97,13 @@ jobs:
             exit 1
           }
 
-          ffmpeg -hide_banner -loglevel error -y             -f lavfi -i 'color=c=0x182334:s=1280x720:r=1'             -i output/reference.wav -shortest             -c:v libx264 -preset veryfast -tune stillimage -pix_fmt yuv420p             -c:a aac -b:a 128k -movflags +faststart             output/Whisper-30-Minute-Mixed-Test.mp4
+          ffmpeg -hide_banner -loglevel error -y             -f lavfi -i 'color=c=0x182334:s=1280x720:r=1'             -i output/reference.wav -t 1800 -shortest             -c:v libx264 -preset veryfast -tune stillimage -pix_fmt yuv420p             -c:a aac -b:a 128k -movflags +faststart             output/Whisper-30-Minute-Mixed-Test.mp4
 
           video_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/Whisper-30-Minute-Mixed-Test.mp4)"
+          awk -v duration="$video_duration" 'BEGIN { exit !(duration >= 1799.0 && duration <= 1801.0) }' || {
+            echo "Generated video is not 30 minutes: $video_duration seconds." >&2
+            exit 1
+          }
           printf 'Audio duration: %s seconds\nVideo duration: %s seconds\nTempo factor: %s\nReference words: %s\nEnglish voice: %s\nSpanish voice: %s\n'             "$actual_duration" "$video_duration" "$tempo_factor" "$(wc -w < output/reference.txt | tr -d ' ')" "$ENGLISH_VOICE" "$SPANISH_VOICE"             | tee output/test-details.txt
           test -s output/Whisper-30-Minute-Mixed-Test.mp4
           test -s output/reference.txt

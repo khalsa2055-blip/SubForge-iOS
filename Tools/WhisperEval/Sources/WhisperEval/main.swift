@@ -146,11 +146,17 @@ struct WhisperEval {
             .appendingPathComponent(".cache/whisperkit-small", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
 
-        print("Loading WhisperKit small model…")
+        print("Loading WhisperKit small model with all available Core ML compute units…")
+        let computeOptions = ModelComputeOptions(
+            melCompute: .all,
+            audioEncoderCompute: .all,
+            textDecoderCompute: .all
+        )
         let whisper = try await WhisperKit(
             model: "small",
             downloadBase: cache,
-            tokenizerFolder: cache
+            tokenizerFolder: cache,
+            computeOptions: computeOptions
         )
 
         let modes = [

@@ -143,6 +143,13 @@ final class SubtitleViewModel: ObservableObject {
                 // A cached base model must not silently override the higher-accuracy small model.
                 let savedModelPath = cachedModelPath?.localizedCaseInsensitiveContains("small") == true
                     ? cachedModelPath : nil
+                // Let Core ML choose among the CPU, GPU, and Neural Engine.
+                // Keep the multilingual small model to avoid trading away recognition quality.
+                let computeOptions = ModelComputeOptions(
+                    melCompute: .all,
+                    audioEncoderCompute: .all,
+                    textDecoderCompute: .all
+                )
                 let whisper: WhisperKit
 
                 if let savedModelPath,
@@ -151,6 +158,7 @@ final class SubtitleViewModel: ObservableObject {
                         downloadBase: modelDirectory,
                         modelFolder: savedModelPath,
                         tokenizerFolder: modelDirectory,
+                        computeOptions: computeOptions,
                         download: false
                     )
                 } else {
@@ -158,7 +166,8 @@ final class SubtitleViewModel: ObservableObject {
                     whisper = try await WhisperKit(
                         model: "small",
                         downloadBase: modelDirectory,
-                        tokenizerFolder: modelDirectory
+                        tokenizerFolder: modelDirectory,
+                        computeOptions: computeOptions
                     )
                 }
                 try Task.checkCancellation()

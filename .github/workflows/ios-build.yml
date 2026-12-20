@@ -41,12 +41,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Run SRT unit tests
+      - name: Run SRT unit tests on macOS (no iOS Simulator required)
         run: |
           xcodebuild test \
             -project SubForge.xcodeproj \
-            -scheme SubForge \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -scheme SubForgeTests \
+            -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Package unsigned IPA
