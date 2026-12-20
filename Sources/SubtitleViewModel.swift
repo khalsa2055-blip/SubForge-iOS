@@ -120,7 +120,10 @@ final class SubtitleViewModel: ObservableObject {
                 progress = 0.08
 
                 let modelDirectory = try modelStorageDirectory()
-                let savedModelPath = UserDefaults.standard.string(forKey: "SubForge.cachedWhisperModelPath")
+                let cachedModelPath = UserDefaults.standard.string(forKey: "SubForge.cachedWhisperModelPath")
+                // A cached base model must not silently override the higher-accuracy small model.
+                let savedModelPath = cachedModelPath?.localizedCaseInsensitiveContains("small") == true
+                    ? cachedModelPath : nil
                 let whisper: WhisperKit
 
                 if let savedModelPath,
