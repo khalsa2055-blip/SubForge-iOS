@@ -110,7 +110,7 @@ struct ContentView: View {
             // Attach the document picker to the root container, not the button.
             .fileImporter(
                 isPresented: $showingImporter,
-                allowedContentTypes: [.item],
+                allowedContentTypes: [.movie, .video, .mpeg4Movie, .quickTimeMovie],
                 allowsMultipleSelection: false,
                 onCompletion: { result in
                     model.handleImport(result)
