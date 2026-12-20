@@ -180,7 +180,12 @@ final class SubtitleViewModel: ObservableObject {
                 var options = DecodingOptions(
                     task: .translate,
                     detectLanguage: true,
-                    skipSpecialTokens: true
+                    skipSpecialTokens: true,
+                    suppressBlank: true,
+                    compressionRatioThreshold: 2.4,
+                    logProbThreshold: -1.0,
+                    noSpeechThreshold: 0.6,
+                    temperatureFallbackCount: 5
                 )
                 let audioAsset = AVURLAsset(url: audioURL)
                 let audioDuration = try await audioAsset.load(.duration).seconds
@@ -195,7 +200,7 @@ final class SubtitleViewModel: ObservableObject {
                 // and keep the latest confirmed lines visible during processing.
                 whisper.segmentDiscoveryCallback = { [weak self] segments in
                     let discoveredCues = segments
-                        .filter { $0.noSpeechProb < 0.95 }
+                        .filter { SRTFormatter.segmentRejectionReason($0) == nil }
                         .flatMap { SRTFormatter.cues(from: $0) }
 
                     Task { @MainActor [weak self] in
@@ -274,14 +279,18 @@ final class SubtitleViewModel: ObservableObject {
                 // low-volume speech and make a long transcript appear to stop early.
                 var rawCues: [SubtitleCue] = []
                 var rejectedAsNoSpeech = 0
+                var rejectedAsRepetition = 0
+                var rejectedAsEmpty = 0
                 var returnedSegmentCount = 0
                 for result in results {
                     for segment in result.segments {
                         returnedSegmentCount += 1
-                        let text = SRTFormatter.cleanText(segment.text)
-                        guard !text.isEmpty else { continue }
-                        guard segment.noSpeechProb < 0.95 else {
-                            rejectedAsNoSpeech += 1
+                        if let reason = SRTFormatter.segmentRejectionReason(segment) {
+                            switch reason {
+                            case "noSpeech": rejectedAsNoSpeech += 1
+                            case "repetition": rejectedAsRepetition += 1
+                            default: rejectedAsEmpty += 1
+                            }
                             continue
                         }
                         rawCues.append(contentsOf: SRTFormatter.cues(from: segment))
@@ -309,7 +318,8 @@ final class SubtitleViewModel: ObservableObject {
                 let audioLength = SRTFormatter.timestamp(Float(audioDuration))
                 let videoLength = SRTFormatter.timestamp(Float(sourceVideoDuration))
                 progress = 1
-                status = "Ready — \(cues.count) timed subtitle lines; subtitles reach \(subtitleCoverage). Audio: \(audioLength); video: \(videoLength). (\(returnedSegmentCount) model segments; \(rejectedAsNoSpeech) high no-speech segments skipped.)"
+                let rejectedTotal = rejectedAsNoSpeech + rejectedAsRepetition + rejectedAsEmpty
+                status = "Ready — \(cues.count) timed subtitle lines; subtitles reach \(subtitleCoverage). Audio: \(audioLength); video: \(videoLength). (\(returnedSegmentCount) model segments; \(rejectedTotal) filtered: \(rejectedAsNoSpeech) low-confidence silence, \(rejectedAsRepetition) repetitive, \(rejectedAsEmpty) empty.)"
             } catch is CancellationError {
                 estimatedRemainingSeconds = nil
                 transcriptionStartedAt = nil

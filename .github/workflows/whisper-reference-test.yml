@@ -1,7 +1,11 @@
-name: Whisper 30-Minute Mixed Benchmark
+name: Whisper Accuracy Calibration (5-Minute Mixed Speech)
 
-# This test can take hours on hosted runners. Run it only when explicitly requested.
+# Short mixed-language calibration so accuracy can be measured without a multi-hour run.
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'Tools/WhisperEval/**'
   workflow_dispatch:
 
 permissions:
@@ -68,58 +72,63 @@ jobs:
           # The quiet section is intentionally softer and has light pink noise.
           ffmpeg -hide_banner -loglevel error -y             -i output/quiet.wav             -f lavfi -i "anoisesrc=color=pink:sample_rate=16000:amplitude=0.08"             -filter_complex "[0:a]volume=0.16[voice];[1:a]volume=0.25[noise];[voice][noise]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[out]"             -map "[out]" -ac 1 -ar 16000 -c:a pcm_s16le output/quiet-noisy.wav
 
+          # Add silence between distinct recordings so VAD can isolate language changes.
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i "anullsrc=r=16000:cl=mono" \
+            -t 0.7 -ac 1 -ar 16000 -c:a pcm_s16le output/silence.wav
+
           : > output/concat.txt
           : > output/reference.txt
-          for cycle in $(seq 1 6); do
+          for cycle in $(seq 1 1); do
             for clip in clear.wav spanish.wav quiet-noisy.wav second-clear.wav; do
-              printf "file '%s/output/%s'\n" "$PWD" "$clip" >> output/concat.txt
+              printf "file '%s/output/%s'\\n" "$PWD" "$clip" >> output/concat.txt
+              printf "file '%s/output/silence.wav'\\n" "$PWD" >> output/concat.txt
             done
             for reference in reference.txt reference-spanish-translation.txt reference-quiet.txt reference-second-english.txt; do
               cat "Tools/WhisperEval/$reference" >> output/reference.txt
-              printf '\n\n' >> output/reference.txt
+              printf '\\n\\n' >> output/reference.txt
             done
           done
 
           ffmpeg -hide_banner -loglevel error -y             -f concat -safe 0 -i output/concat.txt             -ac 1 -ar 16000 -c:a pcm_s16le output/combined.wav
 
           source_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/combined.wav)"
-          tempo_factor="$(awk -v duration="$source_duration" 'BEGIN { printf "%.8f", duration / 1800.0 }')"
+          tempo_factor="$(awk -v duration="$source_duration" 'BEGIN { printf "%.8f", duration / 300.0 }')"
           awk -v factor="$tempo_factor" 'BEGIN { exit !(factor >= 0.5 && factor <= 2.0) }' || {
             echo "Unable to safely normalize the generated cycle to 30 minutes (atempo=$tempo_factor)." >&2
             exit 1
           }
 
-          ffmpeg -hide_banner -loglevel error -y             -i output/combined.wav -af "atempo=$tempo_factor" -t 1800             -ac 1 -ar 16000 -c:a pcm_s16le output/reference.wav
+          ffmpeg -hide_banner -loglevel error -y             -i output/combined.wav -af "atempo=$tempo_factor" -t 300             -ac 1 -ar 16000 -c:a pcm_s16le output/reference.wav
 
           actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/reference.wav)"
-          awk -v duration="$actual_duration" 'BEGIN { exit !(duration >= 1799.0 && duration <= 1801.0) }' || {
+          awk -v duration="$actual_duration" 'BEGIN { exit !(duration >= 299.0 && duration <= 301.0) }' || {
             echo "Generated audio is not 30 minutes: $actual_duration seconds." >&2
             exit 1
           }
 
-          ffmpeg -hide_banner -loglevel error -y             -f lavfi -i 'color=c=0x182334:s=1280x720:r=1'             -i output/reference.wav -t 1800 -shortest             -c:v libx264 -preset veryfast -tune stillimage -pix_fmt yuv420p             -c:a aac -b:a 128k -movflags +faststart             output/Whisper-30-Minute-Mixed-Test.mp4
+          ffmpeg -hide_banner -loglevel error -y             -f lavfi -i 'color=c=0x182334:s=1280x720:r=1'             -i output/reference.wav -t 1800 -shortest             -c:v libx264 -preset veryfast -tune stillimage -pix_fmt yuv420p             -c:a aac -b:a 128k -movflags +faststart             output/Whisper-5-Minute-Mixed-Test.mp4
 
-          video_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/Whisper-30-Minute-Mixed-Test.mp4)"
-          awk -v duration="$video_duration" 'BEGIN { exit !(duration >= 1799.0 && duration <= 1801.0) }' || {
-            echo "Generated video is not 30 minutes: $video_duration seconds." >&2
+          video_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/Whisper-5-Minute-Mixed-Test.mp4)"
+          awk -v duration="$video_duration" 'BEGIN { exit !(duration >= 299.0 && duration <= 301.0) }' || {
+            echo "Generated video is not 5 minutes: $video_duration seconds." >&2
             exit 1
           }
           printf 'Audio duration: %s seconds\nVideo duration: %s seconds\nTempo factor: %s\nReference words: %s\nEnglish voice: %s\nSpanish voice: %s\n'             "$actual_duration" "$video_duration" "$tempo_factor" "$(wc -w < output/reference.txt | tr -d ' ')" "$ENGLISH_VOICE" "$SPANISH_VOICE"             | tee output/test-details.txt
-          test -s output/Whisper-30-Minute-Mixed-Test.mp4
+          test -s output/Whisper-5-Minute-Mixed-Test.mp4
           test -s output/reference.txt
 
       - name: Run the app's WhisperKit translation mode
         working-directory: Tools/WhisperEval
         run: |
-          swift run -c release WhisperEval             ../../output/Whisper-30-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             incremental_translate_auto
+          swift run -c release WhisperEval             ../../output/Whisper-5-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             incremental_translate_auto
 
-      - name: Upload 30-minute video, ground truth, and measured results
+      - name: Upload 5-minute mixed-speech video, ground truth, metrics, and segment diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: subforge-30-minute-mixed-test
+          name: subforge-5-minute-accuracy-calibration
           path: |
-            output/Whisper-30-Minute-Mixed-Test.mp4
+            output/Whisper-5-Minute-Mixed-Test.mp4
             output/reference.txt
             output/test-details.txt
             output/evaluation/**

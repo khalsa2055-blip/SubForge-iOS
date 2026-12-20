@@ -20,12 +20,33 @@ struct ModeMetrics: Codable {
     let wordMatchPercent: Double
     let transcriptionSeconds: Double
     let realTimeFactor: Double
+    let rejectedNoSpeechSegments: Int
+    let rejectedRepetitionSegments: Int
+    let rejectedEmptySegments: Int
+}
+
+struct SegmentDiagnostic: Codable {
+    let start: Double
+    let end: Double
+    let noSpeechProbability: Double
+    let averageLogProbability: Double
+    let compressionRatio: Double
+    let text: String
+    let accepted: Bool
+    let rejectionReason: String?
 }
 
 struct EditCounts {
     var substitutions = 0
     var deletions = 0
     var insertions = 0
+}
+
+func segmentRejectionReason(_ segment: TranscriptionSegment) -> String? {
+    guard !segment.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "empty" }
+    if segment.compressionRatio > 2.4 { return "repetition" }
+    if segment.noSpeechProb > 0.6 && segment.avgLogprob < -1.0 { return "noSpeech" }
+    return nil
 }
 
 func normalizeTokens(_ text: String) -> [String] {
@@ -187,7 +208,12 @@ struct WhisperEval {
                 task: mode.task,
                 language: mode.language,
                 detectLanguage: mode.detectLanguage,
-                skipSpecialTokens: true
+                skipSpecialTokens: true,
+                suppressBlank: true,
+                compressionRatioThreshold: 2.4,
+                logProbThreshold: -1.0,
+                noSpeechThreshold: 0.6,
+                temperatureFallbackCount: 5
             )
             options.wordTimestamps = true
 
@@ -206,7 +232,30 @@ struct WhisperEval {
             let elapsed = Date().timeIntervalSince(start)
 
             let orderedSegments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
-            let segmentText = orderedSegments.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            var rejectedNoSpeechSegments = 0
+            var rejectedRepetitionSegments = 0
+            var rejectedEmptySegments = 0
+            let diagnostics = orderedSegments.map { segment -> SegmentDiagnostic in
+                let reason = segmentRejectionReason(segment)
+                switch reason {
+                case "noSpeech": rejectedNoSpeechSegments += 1
+                case "repetition": rejectedRepetitionSegments += 1
+                case "empty": rejectedEmptySegments += 1
+                default: break
+                }
+                return SegmentDiagnostic(
+                    start: Double(segment.start),
+                    end: Double(segment.end),
+                    noSpeechProbability: Double(segment.noSpeechProb),
+                    averageLogProbability: Double(segment.avgLogprob),
+                    compressionRatio: Double(segment.compressionRatio),
+                    text: segment.text,
+                    accepted: reason == nil,
+                    rejectionReason: reason
+                )
+            }
+            let acceptedSegments = orderedSegments.filter { segmentRejectionReason($0) == nil }
+            let segmentText = acceptedSegments.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             let resultText = results.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             let hypothesis = segmentText.isEmpty ? resultText : segmentText
             let hypothesisWords = normalizeTokens(hypothesis)
@@ -235,7 +284,10 @@ struct WhisperEval {
                 wordErrorRatePercent: wer * 100,
                 wordMatchPercent: wordMatch,
                 transcriptionSeconds: elapsed,
-                realTimeFactor: elapsed / max(audioDuration, 0.001)
+                realTimeFactor: elapsed / max(audioDuration, 0.001),
+                rejectedNoSpeechSegments: rejectedNoSpeechSegments,
+                rejectedRepetitionSegments: rejectedRepetitionSegments,
+                rejectedEmptySegments: rejectedEmptySegments
             )
             allMetrics.append(metrics)
 
@@ -250,9 +302,16 @@ struct WhisperEval {
                 to: outputDirectory.appendingPathComponent("\(mode.name)-metrics.json"),
                 options: .atomic
             )
+            try encoder.encode(diagnostics).write(
+                to: outputDirectory.appendingPathComponent("\(mode.name)-segment-diagnostics.json"),
+                options: .atomic
+            )
 
             print("RESULTS: \(results.count)")
             print("SEGMENTS: \(orderedSegments.count)")
+            print("REJECTED LOW-CONFIDENCE SILENCE: \(rejectedNoSpeechSegments)")
+            print("REJECTED REPETITION LOOPS: \(rejectedRepetitionSegments)")
+            print("REJECTED EMPTY SEGMENTS: \(rejectedEmptySegments)")
             print(String(format: "LAST SEGMENT END: %.2f / %.2f seconds", lastEnd, audioDuration))
             print(String(format: "SUBTITLE COVERAGE: %.2f%%", subtitleCoveragePercent))
             print("LANGUAGES: \(languages.joined(separator: ", "))")

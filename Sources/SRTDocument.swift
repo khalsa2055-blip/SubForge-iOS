@@ -18,6 +18,19 @@ struct SRTDocument: FileDocument {
 }
 
 enum SRTFormatter {
+    /// Reject likely silence hallucinations and repetitive decoder loops while
+    /// preserving quiet speech when the text likelihood remains strong.
+    static func segmentRejectionReason(_ segment: TranscriptionSegment) -> String? {
+        guard !cleanText(segment.text).isEmpty else { return "empty" }
+        if segment.compressionRatio > 2.4 {
+            return "repetition"
+        }
+        if segment.noSpeechProb > 0.6 && segment.avgLogprob < -1.0 {
+            return "noSpeech"
+        }
+        return nil
+    }
+
     static func timestamp(_ seconds: Float) -> String {
         let safe = seconds.isFinite ? max(0, seconds) : 0
         let milliseconds = Int((Double(safe) * 1000).rounded())

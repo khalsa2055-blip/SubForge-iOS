@@ -3,6 +3,8 @@ name: SubForge iOS Build
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/whisper-reference-test.yml'
   pull_request:
     branches: [main]
   workflow_dispatch:

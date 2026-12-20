@@ -14,6 +14,36 @@ final class SRTFormatterTests: XCTestCase {
         XCTAssertEqual(SRTFormatter.cleanText("[BLANK_AUDIO]"), "")
     }
 
+    func testSpeechFilterRejectsLowConfidenceSilence() {
+        let segment = TranscriptionSegment(
+            text: "invented words",
+            avgLogprob: -1.4,
+            compressionRatio: 1.2,
+            noSpeechProb: 0.85
+        )
+        XCTAssertEqual(SRTFormatter.segmentRejectionReason(segment), "noSpeech")
+    }
+
+    func testSpeechFilterRejectsRepetitiveDecoderLoops() {
+        let segment = TranscriptionSegment(
+            text: "also also also also also also",
+            avgLogprob: -0.4,
+            compressionRatio: 3.1,
+            noSpeechProb: 0.1
+        )
+        XCTAssertEqual(SRTFormatter.segmentRejectionReason(segment), "repetition")
+    }
+
+    func testSpeechFilterKeepsQuietSpeechWhenTextConfidenceIsStrong() {
+        let segment = TranscriptionSegment(
+            text: "Please move the microphone closer.",
+            avgLogprob: -0.45,
+            compressionRatio: 1.1,
+            noSpeechProb: 0.82
+        )
+        XCTAssertNil(SRTFormatter.segmentRejectionReason(segment))
+    }
+
     func testWhitespaceIsNormalized() {
         XCTAssertEqual(SRTFormatter.cleanText("  Hello   there. \n"), "Hello there.")
     }
