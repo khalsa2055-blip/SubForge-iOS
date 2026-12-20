@@ -87,4 +87,26 @@ final class SRTFormatterTests: XCTestCase {
     func testEmptyResultsProduceEmptyFile() {
         XCTAssertEqual(SRTFormatter.make(entries: []), "")
     }
+
+    func testThirtyMinuteTimelineKeepsEveryCueOrderedAndBounded() {
+        var source: [SubtitleCue] = []
+        for index in 0..<1200 {
+            let start = Float(index) * 1.5
+            source.append(SubtitleCue(
+                start: start,
+                end: start + 1.1,
+                text: "Line number \\(index + 1)."
+            ))
+        }
+
+        let result = SRTFormatter.normalize(source, duration: 1800)
+        XCTAssertEqual(result.count, 1200)
+        XCTAssertEqual(result.first?.start, 0)
+        XCTAssertEqual(result.last?.end, 1799.6, accuracy: 0.001)
+        XCTAssertTrue(result.allSatisfy { $0.start >= 0 && $0.end <= 1800 && $0.end > $0.start })
+        for index in 1..<result.count {
+            XCTAssertGreaterThanOrEqual(result[index].start, result[index - 1].end)
+        }
+        XCTAssertEqual(SRTFormatter.timestamp(1800), "00:30:00,000")
+    }
 }
