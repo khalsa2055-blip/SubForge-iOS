@@ -1,7 +1,0 @@
-name: Whisper Spanish Translation Calibration
-
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: read
