@@ -263,7 +263,7 @@ struct WhisperEval {
                     .appendingPathComponent(languageRange.audioFile)
                 guard FileManager.default.fileExists(atPath: clipURL.path) else {
                     throw NSError(domain: "WhisperEval", code: 8, userInfo: [
-                        NSLocalizedDescriptionKey: "Missing source audio clip: \\(languageRange.audioFile)"
+                        NSLocalizedDescriptionKey: "Missing source audio clip: \(languageRange.audioFile)"
                     ])
                 }
                 var options = DecodingOptions(
@@ -279,7 +279,7 @@ struct WhisperEval {
                 )
                 options.wordTimestamps = true
                 print("")
-                print("=== LANGUAGE CLIP: \\(languageRange.languageCode) (\\(languageRange.languageName)) ===")
+                print("=== LANGUAGE CLIP: \(languageRange.languageCode) (\(languageRange.languageName)) ===")
                 let transcriptionStart = Date()
                 let clipResults = try await whisper.transcribe(
                     audioPath: clipURL.path,
@@ -289,14 +289,14 @@ struct WhisperEval {
                 let elapsed = Date().timeIntervalSince(transcriptionStart)
                 let segments = clipResults.flatMap { $0.segments }.sorted { $0.start < $1.start }
                 let acceptedSegments = segments.filter { segmentRejectionReason($0) == nil }
-                let hypothesis = acceptedSegments.map(\\.text).joined(separator: " ")
+                let hypothesis = acceptedSegments.map(\.text).joined(separator: " ")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 let referenceWords = normalizeTokens(languageRange.referenceEnglish)
                 let hypothesisWords = normalizeTokens(hypothesis)
                 let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
                 let errors = counts.substitutions + counts.deletions + counts.insertions
                 let wer = referenceWords.isEmpty ? 1.0 : Double(errors) / Double(referenceWords.count)
-                let detectedLanguages = Array(Set(clipResults.map(\\.language))).sorted()
+                let detectedLanguages = Array(Set(clipResults.map(\.language))).sorted()
                 let metrics = LanguageCalibrationMetrics(
                     languageCode: languageRange.languageCode,
                     languageName: languageRange.languageName,
@@ -314,12 +314,12 @@ struct WhisperEval {
                 languageMetrics.append(metrics)
                 try hypothesis.write(
                     to: outputDirectory.appendingPathComponent(
-                        "\\(languageRange.languageCode)-english-hypothesis.txt"
+                        "\(languageRange.languageCode)-english-hypothesis.txt"
                     ),
                     atomically: true,
                     encoding: .utf8
                 )
-                print("DETECTED LANGUAGE: \\(detectedLanguages.joined(separator: ", "))")
+                print("DETECTED LANGUAGE: \(detectedLanguages.joined(separator: ", "))")
                 print(String(
                     format: "LANGUAGE %@ (%@): %.2f%% match | %d/%d words | %.1fs",
                     languageRange.languageCode,
