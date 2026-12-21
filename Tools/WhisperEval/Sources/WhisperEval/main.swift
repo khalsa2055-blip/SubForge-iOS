@@ -358,10 +358,8 @@ struct WhisperEval {
                 from: Data(contentsOf: manifestURL)
             )
             let modeNames = [
-                "forced_transcribe_m4a_wordts_on",
-                "forced_translate_m4a_wordts_on",
-                "forced_translate_m4a_wordts_off",
-                "auto_translate_m4a_wordts_on"
+                "auto_translate_with_timestamps",
+                "auto_translate_without_timestamps"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -400,10 +398,10 @@ struct WhisperEval {
                 var runMetrics: [ControlRunMetrics] = []
 
                 for modeName in modeNames {
-                    let isTranscribe = modeName.contains("transcribe")
-                    let isAuto = modeName.hasPrefix("auto")
-                    let usesNoTimestampTokens = modeName.hasSuffix("no_timestamp_tokens")
-                    let usesWordTimestamps = modeName.hasSuffix("wordts_on")
+                    let isTranscribe = false
+                    let isAuto = true
+                    let usesNoTimestampTokens = modeName.hasSuffix("without_timestamps")
+                    let usesWordTimestamps = !usesNoTimestampTokens
                     let task: DecodingTask = isTranscribe ? .transcribe : .translate
                     let inputURL = extractedM4A
                     whisper.textDecoder.logitsFilters = nil

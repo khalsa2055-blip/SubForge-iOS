@@ -10,8 +10,8 @@ from pathlib import Path
 
 OUT = Path("output")
 DATA = OUT / "fleurs"
-PREFERRED_IDS = ["1679", "1829"]
-MAX_SAMPLES = 3
+PREFERRED_IDS = ["1829", "1661"]
+MAX_SAMPLES = 2
 LANGUAGES = [
     ("fr_fr", "fr", "French"),
     ("ar_eg", "ar", "Arabic"),
