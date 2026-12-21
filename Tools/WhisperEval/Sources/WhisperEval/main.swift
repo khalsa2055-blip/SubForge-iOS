@@ -409,9 +409,9 @@ struct WhisperEval {
                     let elapsed = Date().timeIntervalSince(startedAt)
                     let segments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
                     let acceptedSegments = segments.filter { segmentRejectionReason($0) == nil }
-                    let hypothesis = segments.map(\\.text).joined(separator: " ")
+                    let hypothesis = segments.map(\.text).joined(separator: " ")
                         .trimmingCharacters(in: .whitespacesAndNewlines)
-                    let filteredHypothesis = acceptedSegments.map(\\.text).joined(separator: " ")
+                    let filteredHypothesis = acceptedSegments.map(\.text).joined(separator: " ")
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     let referenceWords = normalizeTokens(languageRange.referenceEnglish)
                     let rawWords = normalizeTokens(hypothesis)
