@@ -95,6 +95,7 @@ struct ControlRunMetrics: Codable {
     let decoderFallbacks: Double
     let decoderWindows: Double
     let decoderLoops: Double
+    let noSpeechThreshold: Double?
     let hypothesis: String
     let segments: [SegmentDiagnostic]
 }
@@ -364,9 +365,9 @@ struct WhisperEval {
             )
             let modeNames = [
                 "auto_translate_with_timestamps_wordts_on_fallback5",
-                "auto_translate_with_timestamps_wordts_on_fallback1",
+                "auto_translate_with_timestamps_wordts_on_fallback5_nospeechnil",
                 "auto_translate_without_timestamps_wordts_on_fallback5",
-                "auto_translate_without_timestamps_wordts_off_fallback5"
+                "auto_translate_without_timestamps_wordts_on_fallback5_nospeechnil"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -409,7 +410,8 @@ struct WhisperEval {
                     let isAuto = true
                     let usesNoTimestampTokens = modeName.contains("without_timestamps")
                     let usesWordTimestamps = modeName.contains("wordts_on")
-                    let fallbackCount = modeName.hasSuffix("fallback1") ? 1 : 5
+                    let fallbackCount = modeName.contains("fallback1") ? 1 : 5
+                    let disablesAlignmentSpeechFilter = modeName.hasSuffix("nospeechnil")
                     let task: DecodingTask = isTranscribe ? .transcribe : .translate
                     let inputURL = extractedM4A
                     whisper.textDecoder.logitsFilters = nil
@@ -423,7 +425,7 @@ struct WhisperEval {
                         suppressBlank: true,
                         compressionRatioThreshold: 2.4,
                         logProbThreshold: -1.0,
-                        noSpeechThreshold: 0.6
+                        noSpeechThreshold: disablesAlignmentSpeechFilter ? nil : 0.6
                     )
                     options.withoutTimestamps = usesNoTimestampTokens
                     options.wordTimestamps = usesWordTimestamps
@@ -489,6 +491,7 @@ struct WhisperEval {
                         decoderFallbacks: decoderTimings.totalDecodingFallbacks,
                         decoderWindows: decoderTimings.totalDecodingWindows,
                         decoderLoops: decoderTimings.totalDecodingLoops,
+                        noSpeechThreshold: disablesAlignmentSpeechFilter ? nil : 0.6,
                         hypothesis: hypothesis,
                         segments: segmentDiagnostics
                     )
