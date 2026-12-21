@@ -1,0 +1,62 @@
+name: Whisper Multilingual Detection vs Forced-Language Diagnostic
+
+on:
+  push:
+    branches: [diagnostic/spanish-translation]
+    paths:
+      - 'Tools/WhisperEval/**'
+      - '.github/workflows/whisper-multilingual-diagnostic-v2.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+
+      - name: Cache WhisperKit non-Turbo large-v3 model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
+          key: whisperkit-large-v3-947MB-v1.2-macos15
+
+      - name: Generate multilingual speech clips and language-specific references
+        run: python3 Tools/WhisperEval/generate_multilingual_test.py output
+
+      - name: Detect source language independently and benchmark forced-language English translation
+        working-directory: Tools/WhisperEval
+        run: |
+          swift run -c release WhisperEval \
+            ../../output/Whisper-Multilingual-Test.mp4 \
+            ../../output/multilingual-reference-english.txt \
+            ../../output/evaluation \
+            multilingual-calibration \
+            large-v3_947MB \
+            ../../output/language-ranges.json
+
+      - name: Upload multilingual source clips, references, raw and filtered hypotheses, and metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-multilingual-diagnostic-v2
+          path: |
+            output/Whisper-Multilingual-Test.mp4
+            output/multilingual-test-details.txt
+            output/multilingual-reference-english.txt
+            output/language-ranges.json
+            output/evaluation/**
+          if-no-files-found: warn
+          retention-days: 30
