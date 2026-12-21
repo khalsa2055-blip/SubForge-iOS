@@ -336,9 +336,9 @@ struct WhisperEval {
 
                     if isForcedNoPrefillTask {
                         guard let tokenizer = whisper.tokenizer,
-                              let detectedLanguageToken = tokenizer.convertTokenToId("<|\\(detection.language)|>") else {
+                              let detectedLanguageToken = tokenizer.convertTokenToId("<|\(detection.language)|>") else {
                             throw NSError(domain: "WhisperEval", code: 11, userInfo: [
-                                NSLocalizedDescriptionKey: "Could not resolve language token for \\(detection.language)."
+                                NSLocalizedDescriptionKey: "Could not resolve language token for \(detection.language)."
                             ])
                         }
                         whisper.textDecoder.logitsFilters = [
