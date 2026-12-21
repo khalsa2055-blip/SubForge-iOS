@@ -398,8 +398,8 @@ struct WhisperEval {
                         suppressBlank: !isLenient,
                         compressionRatioThreshold: isLenient ? 3.0 : 2.4,
                         logProbThreshold: isLenient ? -2.0 : -1.0,
-                        noSpeechThreshold: isLenient ? 1.0 : 0.6,
-                        firstTokenLogProbThreshold: isFirstTokenFallback ? 0.0001 : nil
+                        firstTokenLogProbThreshold: isFirstTokenFallback ? 0.0001 : nil,
+                        noSpeechThreshold: isLenient ? 1.0 : 0.6
                     )
 
                     var timedOptions = options
