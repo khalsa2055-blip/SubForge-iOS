@@ -349,7 +349,7 @@ def main() -> None:
     subprocess.run([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-f", "lavfi", "-i", "color=c=0x182334:s=640x360:r=1",
-        "-i", str(final_audio), "-shortest",
+        "-i", str(final_audio), "-t", str(args.duration), "-shortest",
         "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
         "-movflags", "+faststart", str(video)
