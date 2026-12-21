@@ -1,0 +1,68 @@
+name: FLEURS Human Speech Full Large-v3 Model Benchmark
+
+on:
+  push:
+    branches: [diagnostic/fleurs-large-v3-human-benchmark]
+    paths:
+      - 'Tools/WhisperEval/Sources/WhisperEval/main.swift'
+      - 'Tools/WhisperEval/generate_fleurs_human_test.py'
+      - '.github/workflows/fleurs-large-v3-human-benchmark.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  large:
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain
+        run: swift --version
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+      - name: Download parallel FLEURS metadata and French/Arabic test audio
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output/fleurs/fr_fr/audio output/fleurs/ar_eg/audio
+          curl -fL --retry 4 https://huggingface.co/datasets/google/fleurs/resolve/main/data/en_us/test.tsv -o output/fleurs/en_us-test.tsv
+          curl -fL --retry 4 https://huggingface.co/datasets/google/fleurs/resolve/main/data/fr_fr/test.tsv -o output/fleurs/fr_fr-test.tsv
+          curl -fL --retry 4 https://huggingface.co/datasets/google/fleurs/resolve/main/data/ar_eg/test.tsv -o output/fleurs/ar_eg-test.tsv
+          curl -fL --retry 4 https://huggingface.co/datasets/google/fleurs/resolve/main/data/fr_fr/audio/test.tar.gz -o output/fleurs/fr_fr/audio/test.tar.gz
+          curl -fL --retry 4 https://huggingface.co/datasets/google/fleurs/resolve/main/data/ar_eg/audio/test.tar.gz -o output/fleurs/ar_eg/audio/test.tar.gz
+      - name: Cache full multilingual large-v3 model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
+          key: whisperkit-large-v3-947MB-v1.2-macos15
+      - name: Build matched real-human speech and English reference
+        run: python3 Tools/WhisperEval/generate_fleurs_human_test.py
+      - name: Resolve WhisperKit 1.2.0
+        working-directory: Tools/WhisperEval
+        run: swift package resolve
+      - name: Run app-equivalent translation with full large-v3 model
+        working-directory: Tools/WhisperEval
+        run: |
+          swift run -c release WhisperEval \
+            ../../output/Whisper-FLEURS-Human-Test.mp4 \
+            ../../output/fleurs-english-reference.txt \
+            ../../output/evaluation-large-v3 \
+            multilingual-controls \
+            large-v3_947MB \
+            ../../output/fleurs-language-ranges.json
+      - name: Upload full large-v3 human-speech results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-fleurs-large-v3-human-speech
+          path: |
+            output/Whisper-FLEURS-Human-Test.mp4
+            output/fleurs-*.wav
+            output/fleurs-*.mp4
+            output/fleurs-language-ranges.json
+            output/fleurs-test-details.txt
+            output/evaluation-large-v3/**
+          if-no-files-found: warn
+          retention-days: 30
