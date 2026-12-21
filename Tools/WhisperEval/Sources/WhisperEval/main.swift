@@ -114,15 +114,23 @@ struct ForceTokenAtPositionFilter: LogitsFiltering {
 }
 
 
-struct SuppressBlankAfterTimestampFilter: LogitsFiltering {
+struct SuppressBlankAfterTaskFilter: LogitsFiltering {
     let specialTokens: SpecialTokens
 
     func filterLogits(_ logits: MLMultiArray, withTokens tokens: [Int]) -> MLMultiArray {
-        guard tokens.count == 4,
-              let lastToken = tokens.last,
-              lastToken >= specialTokens.timeTokenBegin else {
+        guard let taskIndex = tokens.firstIndex(where: {
+            $0 == specialTokens.transcribeToken || $0 == specialTokens.translateToken
+        }) else {
             return logits
         }
+
+        let firstPredictionAfterTask = tokens.count == taskIndex + 1
+        let firstTextAfterTimestamp = tokens.count == taskIndex + 2 &&
+            (tokens.last ?? 0) >= specialTokens.timeTokenBegin
+        guard firstPredictionAfterTask || firstTextAfterTimestamp else {
+            return logits
+        }
+
         logits.fill(
             indexes: [
                 [0, 0, specialTokens.whitespaceToken],
@@ -327,7 +335,8 @@ struct WhisperEval {
             )
             let modeNames = [
                 "auto_translate_no_prefill_forced_tokens",
-                "auto_translate_no_prefill_forced_tokens_suppress_after_timestamp"
+                "auto_translate_no_prefill_forced_tokens_suppress_after_timestamp",
+                "auto_translate_no_prefill_forced_tokens_suppress_after_task"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -350,6 +359,7 @@ struct WhisperEval {
                     let isTranscribe = modeName.contains("transcribe")
                     let isForcedNoPrefillTask = modeName.hasPrefix("auto_translate_no_prefill_forced_tokens")
                     let suppressAfterTimestamp = modeName.hasSuffix("suppress_after_timestamp")
+                    let suppressAfterTask = modeName.hasSuffix("suppress_after_task")
                     let isForced = modeName.hasPrefix("forced") || isForcedNoPrefillTask
                     let isLenient = modeName.hasSuffix("lenient")
                     let isPrefillOff = isForcedNoPrefillTask
@@ -372,6 +382,9 @@ struct WhisperEval {
                         ]
                         if suppressAfterTimestamp {
                             filters.append(SuppressBlankAfterTimestampFilter(specialTokens: tokenizer.specialTokens))
+                        }
+                        if suppressAfterTask {
+                            filters.append(SuppressBlankAfterTaskFilter(specialTokens: tokenizer.specialTokens))
                         }
                         whisper.textDecoder.logitsFilters = filters
                     } else {
