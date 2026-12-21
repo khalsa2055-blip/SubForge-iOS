@@ -47,6 +47,7 @@ struct SegmentDiagnostic: Codable {
 struct LanguageReferenceRange: Codable {
     let languageCode: String
     let languageName: String
+    let audioFile: String
     let startSeconds: Double
     let endSeconds: Double
     let referenceEnglish: String
@@ -55,8 +56,8 @@ struct LanguageReferenceRange: Codable {
 struct LanguageCalibrationMetrics: Codable {
     let languageCode: String
     let languageName: String
-    let startSeconds: Double
-    let endSeconds: Double
+    let audioFile: String
+    let detectedLanguages: [String]
     let referenceWords: Int
     let recognizedWords: Int
     let substitutions: Int
@@ -243,6 +244,102 @@ struct WhisperEval {
             computeOptions: computeOptions
         )
 
+        // Each clip is transcribed independently. This avoids letting the first
+        // language in a combined file bias automatic detection for later clips.
+        if requestedMode == "multilingual-calibration" {
+            guard let languageManifestPath else {
+                throw NSError(domain: "WhisperEval", code: 7, userInfo: [
+                    NSLocalizedDescriptionKey: "multilingual-calibration requires a language-ranges.json manifest."
+                ])
+            }
+            let manifestURL = URL(fileURLWithPath: languageManifestPath)
+            let languageRanges = try JSONDecoder().decode(
+                [LanguageReferenceRange].self,
+                from: Data(contentsOf: manifestURL)
+            )
+            var languageMetrics: [LanguageCalibrationMetrics] = []
+            for languageRange in languageRanges {
+                let clipURL = manifestURL.deletingLastPathComponent()
+                    .appendingPathComponent(languageRange.audioFile)
+                guard FileManager.default.fileExists(atPath: clipURL.path) else {
+                    throw NSError(domain: "WhisperEval", code: 8, userInfo: [
+                        NSLocalizedDescriptionKey: "Missing source audio clip: \\(languageRange.audioFile)"
+                    ])
+                }
+                var options = DecodingOptions(
+                    task: .translate,
+                    language: nil,
+                    temperatureFallbackCount: 5,
+                    detectLanguage: true,
+                    skipSpecialTokens: true,
+                    suppressBlank: true,
+                    compressionRatioThreshold: 2.4,
+                    logProbThreshold: -1.0,
+                    noSpeechThreshold: 0.6
+                )
+                options.wordTimestamps = true
+                print("")
+                print("=== LANGUAGE CLIP: \\(languageRange.languageCode) (\\(languageRange.languageName)) ===")
+                let transcriptionStart = Date()
+                let clipResults = try await whisper.transcribe(
+                    audioPath: clipURL.path,
+                    audioInputOptions: AudioInputOptions(audioLoadingMode: .fullFile),
+                    decodeOptions: options
+                )
+                let elapsed = Date().timeIntervalSince(transcriptionStart)
+                let segments = clipResults.flatMap { $0.segments }.sorted { $0.start < $1.start }
+                let acceptedSegments = segments.filter { segmentRejectionReason($0) == nil }
+                let hypothesis = acceptedSegments.map(\\.text).joined(separator: " ")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let referenceWords = normalizeTokens(languageRange.referenceEnglish)
+                let hypothesisWords = normalizeTokens(hypothesis)
+                let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
+                let errors = counts.substitutions + counts.deletions + counts.insertions
+                let wer = referenceWords.isEmpty ? 1.0 : Double(errors) / Double(referenceWords.count)
+                let detectedLanguages = Array(Set(clipResults.map(\\.language))).sorted()
+                let metrics = LanguageCalibrationMetrics(
+                    languageCode: languageRange.languageCode,
+                    languageName: languageRange.languageName,
+                    audioFile: languageRange.audioFile,
+                    detectedLanguages: detectedLanguages,
+                    referenceWords: referenceWords.count,
+                    recognizedWords: hypothesisWords.count,
+                    substitutions: counts.substitutions,
+                    deletions: counts.deletions,
+                    insertions: counts.insertions,
+                    wordErrorRatePercent: wer * 100.0,
+                    wordMatchPercent: max(0.0, 1.0 - wer) * 100.0,
+                    hypothesis: hypothesis
+                )
+                languageMetrics.append(metrics)
+                try hypothesis.write(
+                    to: outputDirectory.appendingPathComponent(
+                        "\\(languageRange.languageCode)-english-hypothesis.txt"
+                    ),
+                    atomically: true,
+                    encoding: .utf8
+                )
+                print("DETECTED LANGUAGE: \\(detectedLanguages.joined(separator: ", "))")
+                print(String(
+                    format: "LANGUAGE %@ (%@): %.2f%% match | %d/%d words | %.1fs",
+                    languageRange.languageCode,
+                    languageRange.languageName,
+                    metrics.wordMatchPercent,
+                    metrics.recognizedWords,
+                    metrics.referenceWords,
+                    elapsed
+                ))
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(languageMetrics).write(
+                to: outputDirectory.appendingPathComponent("multilingual-language-metrics.json"),
+                options: .atomic
+            )
+            print("MULTILINGUAL PER-LANGUAGE CALIBRATION COMPLETE")
+            return
+        }
+
         let modes = [
             TestMode(name: "incremental_translate_auto", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: 30, maxBufferedChunks: 4),
             TestMode(name: "incremental_translate_spanish", task: .translate, language: "es", detectLanguage: false, chunkDurationSeconds: 30, maxBufferedChunks: 4),
@@ -409,71 +506,6 @@ struct WhisperEval {
                 to: outputDirectory.appendingPathComponent("\(mode.name)-segment-diagnostics.json"),
                 options: .atomic
             )
-
-            // Score each timed source-language section independently so an English
-            // section cannot hide poor translation quality in another language.
-            if let languageManifestPath {
-                let manifestURL = URL(fileURLWithPath: languageManifestPath)
-                let languageRanges = try JSONDecoder().decode(
-                    [LanguageReferenceRange].self,
-                    from: Data(contentsOf: manifestURL)
-                )
-                var languageMetrics: [LanguageCalibrationMetrics] = []
-                for languageRange in languageRanges {
-                    let sectionSegments = acceptedSegments.filter { segment in
-                        let midpoint = (Double(segment.start) + Double(segment.end)) / 2.0
-                        return midpoint >= languageRange.startSeconds &&
-                            midpoint < languageRange.endSeconds
-                    }
-                    let sectionHypothesis = sectionSegments.map(\.text).joined(separator: " ")
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    let sectionReferenceWords = normalizeTokens(languageRange.referenceEnglish)
-                    let sectionHypothesisWords = normalizeTokens(sectionHypothesis)
-                    let sectionCounts = editCounts(
-                        reference: sectionReferenceWords,
-                        hypothesis: sectionHypothesisWords
-                    )
-                    let sectionErrors = sectionCounts.substitutions +
-                        sectionCounts.deletions + sectionCounts.insertions
-                    let sectionWER = sectionReferenceWords.isEmpty
-                        ? 1.0
-                        : Double(sectionErrors) / Double(sectionReferenceWords.count)
-                    let metric = LanguageCalibrationMetrics(
-                        languageCode: languageRange.languageCode,
-                        languageName: languageRange.languageName,
-                        startSeconds: languageRange.startSeconds,
-                        endSeconds: languageRange.endSeconds,
-                        referenceWords: sectionReferenceWords.count,
-                        recognizedWords: sectionHypothesisWords.count,
-                        substitutions: sectionCounts.substitutions,
-                        deletions: sectionCounts.deletions,
-                        insertions: sectionCounts.insertions,
-                        wordErrorRatePercent: sectionWER * 100.0,
-                        wordMatchPercent: max(0.0, 1.0 - sectionWER) * 100.0,
-                        hypothesis: sectionHypothesis
-                    )
-                    languageMetrics.append(metric)
-                    try sectionHypothesis.write(
-                        to: outputDirectory.appendingPathComponent(
-                            "\(languageRange.languageCode)-english-hypothesis.txt"
-                        ),
-                        atomically: true,
-                        encoding: .utf8
-                    )
-                    print(String(
-                        format: "LANGUAGE %@ (%@): %.2f%% match | %d/%d words",
-                        languageRange.languageCode,
-                        languageRange.languageName,
-                        metric.wordMatchPercent,
-                        metric.recognizedWords,
-                        metric.referenceWords
-                    ))
-                }
-                try encoder.encode(languageMetrics).write(
-                    to: outputDirectory.appendingPathComponent("multilingual-language-metrics.json"),
-                    options: .atomic
-                )
-            }
 
             print("MODEL: \(requestedModel)")
             print("RESULTS: \(results.count)")
