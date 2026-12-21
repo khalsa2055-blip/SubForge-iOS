@@ -1,7 +1,66 @@
-name: Whisper Multilingual Translation Calibration
+name: Whisper Multilingual Translation Control Matrix
 
 on:
+  push:
+    branches:
+      - diagnostic/translation-controls-20261221
+    paths:
+      - '.github/workflows/whisper-multilingual-calibration.yml'
+      - 'Tools/WhisperEval/**'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - name: Check out diagnostic branch
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+
+      - name: Cache the same multilingual small model used by the app
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-small
+          key: whisperkit-small-v1.2-macos15-control-matrix
+
+      - name: Generate multilingual speech clips for all reference languages with an installed voice
+        env:
+          WHISPER_EVAL_LANGUAGES: es,fr,de,it,pt,ru,ar,ja,zh,ko,hi,nl,pl,tr
+        run: python3 Tools/WhisperEval/generate_multilingual_test.py output
+
+      - name: Run automatic detection and translation control matrix
+        working-directory: Tools/WhisperEval
+        run: |
+          swift run -c release WhisperEval \
+            ../../output/Whisper-Multilingual-Test.mp4 \
+            ../../output/multilingual-reference-english.txt \
+            ../../output/evaluation \
+            multilingual-controls \
+            small \
+            ../../output/language-ranges.json
+
+      - name: Upload language-by-language hypotheses and decoding metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-multilingual-translation-control-matrix
+          path: |
+            output/Whisper-Multilingual-Test.mp4
+            output/multilingual-test-details.txt
+            output/multilingual-reference-english.txt
+            output/language-ranges.json
+            output/evaluation/**
+          if-no-files-found: warn
+          retention-days: 30
