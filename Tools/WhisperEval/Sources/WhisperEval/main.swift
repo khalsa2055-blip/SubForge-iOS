@@ -57,15 +57,20 @@ struct LanguageCalibrationMetrics: Codable {
     let languageCode: String
     let languageName: String
     let audioFile: String
-    let detectedLanguages: [String]
+    let directDetectedLanguage: String
+    let directLanguageProbabilities: [String: Double]
+    let forcedLanguageCode: String
     let referenceWords: Int
-    let recognizedWords: Int
+    let rawRecognizedWords: Int
+    let filteredRecognizedWords: Int
+    let rawWordMatchPercent: Double
+    let filteredWordMatchPercent: Double
     let substitutions: Int
     let deletions: Int
     let insertions: Int
-    let wordErrorRatePercent: Double
-    let wordMatchPercent: Double
-    let hypothesis: String
+    let transcriptionSeconds: Double
+    let rawHypothesis: String
+    let filteredHypothesis: String
 }
 
 struct EditCounts {
@@ -266,11 +271,23 @@ struct WhisperEval {
                         NSLocalizedDescriptionKey: "Missing source audio clip: \(languageRange.audioFile)"
                     ])
                 }
+
+                print("")
+                print("=== LANGUAGE CLIP: \(languageRange.languageCode) (\(languageRange.languageName)) ===")
+
+                // First run WhisperKit's dedicated first-30-second language classifier.
+                // This is independent from the language token returned by transcription.
+                let detection = try await whisper.detectLanguage(audioPath: clipURL.path)
+                let sortedProbabilities = detection.langProbs.sorted { $0.value > $1.value }
+                let probabilityMap = detection.langProbs.mapValues { Double($0) }
+
+                // Diagnostic only: force the known reference source language to determine
+                // whether translation works when language classification is removed.
                 var options = DecodingOptions(
                     task: .translate,
-                    language: nil,
+                    language: languageRange.languageCode,
                     temperatureFallbackCount: 5,
-                    detectLanguage: true,
+                    detectLanguage: false,
                     skipSpecialTokens: true,
                     suppressBlank: true,
                     compressionRatioThreshold: 2.4,
@@ -278,8 +295,6 @@ struct WhisperEval {
                     noSpeechThreshold: 0.6
                 )
                 options.wordTimestamps = true
-                print("")
-                print("=== LANGUAGE CLIP: \(languageRange.languageCode) (\(languageRange.languageName)) ===")
                 let transcriptionStart = Date()
                 let clipResults = try await whisper.transcribe(
                     audioPath: clipURL.path,
@@ -287,45 +302,70 @@ struct WhisperEval {
                     decodeOptions: options
                 )
                 let elapsed = Date().timeIntervalSince(transcriptionStart)
+
                 let segments = clipResults.flatMap { $0.segments }.sorted { $0.start < $1.start }
                 let acceptedSegments = segments.filter { segmentRejectionReason($0) == nil }
-                let hypothesis = acceptedSegments.map(\.text).joined(separator: " ")
+                let rawHypothesis = segments.map(\.text).joined(separator: " ")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let filteredHypothesis = acceptedSegments.map(\.text).joined(separator: " ")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 let referenceWords = normalizeTokens(languageRange.referenceEnglish)
-                let hypothesisWords = normalizeTokens(hypothesis)
-                let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
-                let errors = counts.substitutions + counts.deletions + counts.insertions
-                let wer = referenceWords.isEmpty ? 1.0 : Double(errors) / Double(referenceWords.count)
-                let detectedLanguages = Array(Set(clipResults.map(\.language))).sorted()
+                let rawWords = normalizeTokens(rawHypothesis)
+                let filteredWords = normalizeTokens(filteredHypothesis)
+                let rawCounts = editCounts(reference: referenceWords, hypothesis: rawWords)
+                let filteredCounts = editCounts(reference: referenceWords, hypothesis: filteredWords)
+                let rawErrors = rawCounts.substitutions + rawCounts.deletions + rawCounts.insertions
+                let filteredErrors = filteredCounts.substitutions + filteredCounts.deletions + filteredCounts.insertions
+                let rawWER = referenceWords.isEmpty ? 1.0 : Double(rawErrors) / Double(referenceWords.count)
+                let filteredWER = referenceWords.isEmpty ? 1.0 : Double(filteredErrors) / Double(referenceWords.count)
+
                 let metrics = LanguageCalibrationMetrics(
                     languageCode: languageRange.languageCode,
                     languageName: languageRange.languageName,
                     audioFile: languageRange.audioFile,
-                    detectedLanguages: detectedLanguages,
+                    directDetectedLanguage: detection.language,
+                    directLanguageProbabilities: probabilityMap,
+                    forcedLanguageCode: languageRange.languageCode,
                     referenceWords: referenceWords.count,
-                    recognizedWords: hypothesisWords.count,
-                    substitutions: counts.substitutions,
-                    deletions: counts.deletions,
-                    insertions: counts.insertions,
-                    wordErrorRatePercent: wer * 100.0,
-                    wordMatchPercent: max(0.0, 1.0 - wer) * 100.0,
-                    hypothesis: hypothesis
+                    rawRecognizedWords: rawWords.count,
+                    filteredRecognizedWords: filteredWords.count,
+                    rawWordMatchPercent: max(0.0, 1.0 - rawWER) * 100.0,
+                    filteredWordMatchPercent: max(0.0, 1.0 - filteredWER) * 100.0,
+                    substitutions: filteredCounts.substitutions,
+                    deletions: filteredCounts.deletions,
+                    insertions: filteredCounts.insertions,
+                    transcriptionSeconds: elapsed,
+                    rawHypothesis: rawHypothesis,
+                    filteredHypothesis: filteredHypothesis
                 )
                 languageMetrics.append(metrics)
-                try hypothesis.write(
+
+                try rawHypothesis.write(
                     to: outputDirectory.appendingPathComponent(
-                        "\(languageRange.languageCode)-english-hypothesis.txt"
+                        "\(languageRange.languageCode)-forced-raw-hypothesis.txt"
                     ),
                     atomically: true,
                     encoding: .utf8
                 )
-                print("DETECTED LANGUAGE: \(detectedLanguages.joined(separator: ", "))")
+                try filteredHypothesis.write(
+                    to: outputDirectory.appendingPathComponent(
+                        "\(languageRange.languageCode)-forced-filtered-hypothesis.txt"
+                    ),
+                    atomically: true,
+                    encoding: .utf8
+                )
+
+                let topProbabilities = sortedProbabilities.prefix(3).map {
+                    "\($0.key)=\(String(format: "%.3f", Double($0.value)))"
+                }.joined(separator: ", ")
+                print("DIRECT DETECTOR: \(detection.language) | \(topProbabilities)")
                 print(String(
-                    format: "LANGUAGE %@ (%@): %.2f%% match | %d/%d words | %.1fs",
+                    format: "FORCED %@ (%@): raw %.2f%% | filtered %.2f%% | %d/%d words | %.1fs",
                     languageRange.languageCode,
                     languageRange.languageName,
-                    metrics.wordMatchPercent,
-                    metrics.recognizedWords,
+                    metrics.rawWordMatchPercent,
+                    metrics.filteredWordMatchPercent,
+                    metrics.filteredRecognizedWords,
                     metrics.referenceWords,
                     elapsed
                 ))
@@ -333,10 +373,10 @@ struct WhisperEval {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(languageMetrics).write(
-                to: outputDirectory.appendingPathComponent("multilingual-language-metrics.json"),
+                to: outputDirectory.appendingPathComponent("multilingual-language-metrics-v2.json"),
                 options: .atomic
             )
-            print("MULTILINGUAL PER-LANGUAGE CALIBRATION COMPLETE")
+            print("MULTILINGUAL DETECTION VS FORCED-LANGUAGE CALIBRATION COMPLETE")
             return
         }
 
