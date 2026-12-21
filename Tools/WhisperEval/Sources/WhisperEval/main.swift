@@ -357,12 +357,7 @@ struct WhisperEval {
                 [LanguageReferenceRange].self,
                 from: Data(contentsOf: manifestURL)
             )
-            let modeNames = [
-                "forced_transcribe_m4a_wordts_on",
-                "forced_translate_m4a_wordts_on",
-                "forced_translate_m4a_wordts_off",
-                "auto_translate_m4a_wordts_on"
-            ]
+            let modeNames = ["auto_translate_m4a_wordts_on"]
             var allMetrics: [LanguageControlMetrics] = []
 
             for languageRange in languageRanges {
