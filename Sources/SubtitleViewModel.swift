@@ -151,11 +151,8 @@ final class SubtitleViewModel: ObservableObject {
 
                 let modelDirectory = try modelStorageDirectory()
                 let cachedModelPath = UserDefaults.standard.string(forKey: "SubForge.cachedWhisperModelPath")
-                // A cached base model must not silently override the higher-accuracy small model.
-                let savedModelPath = cachedModelPath?.localizedCaseInsensitiveContains("small") == true
-                    ? cachedModelPath : nil
+                let cachedMediumPath = WhisperModelCache.path(matching: cachedModelPath, variant: "medium")
                 // Let Core ML choose among the CPU, GPU, and Neural Engine.
-                // Keep the multilingual small model to avoid trading away recognition quality.
                 let computeOptions = ModelComputeOptions(
                     melCompute: .all,
                     audioEncoderCompute: .all,
@@ -163,17 +160,33 @@ final class SubtitleViewModel: ObservableObject {
                 )
                 let whisper: WhisperKit
 
-                if let savedModelPath,
-                   FileManager.default.fileExists(atPath: savedModelPath) {
-                    whisper = try await WhisperKit(
-                        downloadBase: modelDirectory,
-                        modelFolder: savedModelPath,
-                        tokenizerFolder: modelDirectory,
-                        computeOptions: computeOptions,
-                        download: false
-                    )
-                } else {
-                    // Multilingual small model: prioritize recognition quality over download size.
+                do {
+                    if let cachedMediumPath,
+                       FileManager.default.fileExists(atPath: cachedMediumPath) {
+                        whisper = try await WhisperKit(
+                            downloadBase: modelDirectory,
+                            modelFolder: cachedMediumPath,
+                            tokenizerFolder: modelDirectory,
+                            computeOptions: computeOptions,
+                            download: false
+                        )
+                    } else {
+                        // The multilingual medium model performed substantially better
+                        // on matched French and Arabic human-speech tests.
+                        whisper = try await WhisperKit(
+                            model: "medium",
+                            downloadBase: modelDirectory,
+                            tokenizerFolder: modelDirectory,
+                            computeOptions: computeOptions
+                        )
+                    }
+                } catch {
+                    if Task.isCancelled {
+                        throw CancellationError()
+                    }
+                    // Some devices may not have enough resources for medium.
+                    // Keep a multilingual small-model fallback rather than failing the task.
+                    status = "Medium model unavailable; loading small backup…"
                     whisper = try await WhisperKit(
                         model: "small",
                         downloadBase: modelDirectory,
