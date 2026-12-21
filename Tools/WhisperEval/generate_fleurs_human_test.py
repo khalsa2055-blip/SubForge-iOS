@@ -10,8 +10,8 @@ from pathlib import Path
 
 OUT = Path("output")
 DATA = OUT / "fleurs"
-PREFERRED_IDS = ["1829", "1661"]
-MAX_SAMPLES = 2
+PREFERRED_IDS = ["1829"]
+MAX_SAMPLES = 1
 LANGUAGES = [
     ("fr_fr", "fr", "French"),
     ("ar_eg", "ar", "Arabic"),
@@ -119,7 +119,7 @@ def main() -> None:
         if all(usable_row(rows, sid) is not None for rows in language_rows.values()):
             selected.append(sid)
 
-    if len(selected) < 2:
+    if len(selected) < 1:
         raise RuntimeError(
             f"Only {len(selected)} common 4–20 second sentence IDs were found "
             "across en_us, fr_fr and ar_eg."

@@ -41,6 +41,7 @@ struct SegmentDiagnostic: Codable {
     let averageLogProbability: Double
     let compressionRatio: Double
     let text: String
+    let temperature: Double
     let accepted: Bool
     let rejectionReason: String?
 }
@@ -90,6 +91,10 @@ struct ControlRunMetrics: Codable {
     let rawWordMatchPercent: Double?
     let filteredWordMatchPercent: Double?
     let transcriptionSeconds: Double
+    let temperatureFallbackCount: Int
+    let decoderFallbacks: Double
+    let decoderWindows: Double
+    let decoderLoops: Double
     let hypothesis: String
     let segments: [SegmentDiagnostic]
 }
@@ -358,8 +363,10 @@ struct WhisperEval {
                 from: Data(contentsOf: manifestURL)
             )
             let modeNames = [
-                "auto_translate_with_timestamps",
-                "auto_translate_without_timestamps"
+                "auto_translate_with_timestamps_fallback5",
+                "auto_translate_with_timestamps_fallback1",
+                "auto_translate_without_timestamps_fallback5",
+                "auto_translate_without_timestamps_fallback1"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -400,8 +407,9 @@ struct WhisperEval {
                 for modeName in modeNames {
                     let isTranscribe = false
                     let isAuto = true
-                    let usesNoTimestampTokens = modeName.hasSuffix("without_timestamps")
+                    let usesNoTimestampTokens = modeName.contains("without_timestamps")
                     let usesWordTimestamps = !usesNoTimestampTokens
+                    let fallbackCount = modeName.hasSuffix("fallback1") ? 1 : 5
                     let task: DecodingTask = isTranscribe ? .transcribe : .translate
                     let inputURL = extractedM4A
                     whisper.textDecoder.logitsFilters = nil
@@ -409,7 +417,7 @@ struct WhisperEval {
                     var options = DecodingOptions(
                         task: task,
                         language: isAuto ? nil : languageRange.languageCode,
-                        temperatureFallbackCount: 5,
+                        temperatureFallbackCount: fallbackCount,
                         detectLanguage: isAuto,
                         skipSpecialTokens: true,
                         suppressBlank: true,
@@ -420,6 +428,7 @@ struct WhisperEval {
                     options.withoutTimestamps = usesNoTimestampTokens
                     options.wordTimestamps = usesWordTimestamps
 
+                    whisper.clearState()
                     let startedAt = Date()
                     let results = try await whisper.transcribe(
                         audioPath: inputURL.path,
@@ -427,6 +436,7 @@ struct WhisperEval {
                         decodeOptions: options
                     )
                     let elapsed = Date().timeIntervalSince(startedAt)
+                    let decoderTimings = whisper.currentTimings
                     let segments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
                     let acceptedSegments = segments.filter { segmentRejectionReason($0) == nil }
                     let hypothesis = segments.map(\.text).joined(separator: " ")
@@ -458,6 +468,7 @@ struct WhisperEval {
                             averageLogProbability: Double(segment.avgLogprob),
                             compressionRatio: Double(segment.compressionRatio),
                             text: segment.text,
+                            temperature: Double(segment.temperature),
                             accepted: rejection == nil,
                             rejectionReason: rejection
                         )
@@ -474,6 +485,10 @@ struct WhisperEval {
                         rawWordMatchPercent: rawScore,
                         filteredWordMatchPercent: filteredScore,
                         transcriptionSeconds: elapsed,
+                        temperatureFallbackCount: fallbackCount,
+                        decoderFallbacks: decoderTimings.totalDecodingFallbacks,
+                        decoderWindows: decoderTimings.totalDecodingWindows,
+                        decoderLoops: decoderTimings.totalDecodingLoops,
                         hypothesis: hypothesis,
                         segments: segmentDiagnostics
                     )
