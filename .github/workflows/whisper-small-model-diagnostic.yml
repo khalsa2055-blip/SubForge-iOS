@@ -1,10 +1,11 @@
-name: Whisper Small Model Multilingual Diagnostic
+name: Whisper Small Model Translation Control Matrix
 
 on:
   push:
-    branches: [diagnostic/spanish-translation]
+    branches: [diagnostic/translation-controls-20261221]
     paths:
       - '.github/workflows/whisper-small-model-diagnostic.yml'
+      - 'Tools/WhisperEval/Sources/WhisperEval/main.swift'
   workflow_dispatch:
 
 permissions:
@@ -32,32 +33,33 @@ jobs:
           path: Tools/WhisperEval/.cache/whisperkit-small
           key: whisperkit-small-v1.2-macos15
 
-      - name: Generate targeted multilingual speech clips
+      - name: Generate French, Arabic and Japanese test clips
         env:
-          WHISPER_EVAL_LANGUAGES: es,fr,ar,ja
+          WHISPER_EVAL_LANGUAGES: fr,ar,ja
         run: python3 Tools/WhisperEval/generate_multilingual_test.py output
 
-      - name: Detect source language independently and benchmark forced-language small-model translation
+      - name: Run source transcription and translation controls
         working-directory: Tools/WhisperEval
         run: |
           swift run -c release WhisperEval \
             ../../output/Whisper-Multilingual-Test.mp4 \
             ../../output/multilingual-reference-english.txt \
             ../../output/evaluation \
-            multilingual-calibration \
+            multilingual-controls \
             small \
             ../../output/language-ranges.json
 
-      - name: Upload small-model language diagnostics
+      - name: Upload translation control diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: subforge-small-model-multilingual-diagnostic
+          name: subforge-small-model-translation-controls
           path: |
             output/Whisper-Multilingual-Test.mp4
             output/multilingual-test-details.txt
             output/multilingual-reference-english.txt
             output/language-ranges.json
+            output/source-*.wav
             output/evaluation/**
           if-no-files-found: warn
           retention-days: 30

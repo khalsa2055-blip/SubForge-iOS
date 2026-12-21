@@ -73,6 +73,28 @@ struct LanguageCalibrationMetrics: Codable {
     let filteredHypothesis: String
 }
 
+
+struct ControlRunMetrics: Codable {
+    let mode: String
+    let task: String
+    let configuredLanguage: String?
+    let segmentCount: Int
+    let acceptedSegmentCount: Int
+    let rawWordMatchPercent: Double?
+    let filteredWordMatchPercent: Double?
+    let transcriptionSeconds: Double
+    let hypothesis: String
+    let segments: [SegmentDiagnostic]
+}
+
+struct LanguageControlMetrics: Codable {
+    let languageCode: String
+    let languageName: String
+    let directDetectedLanguage: String
+    let directLanguageProbabilities: [String: Double]
+    let runs: [ControlRunMetrics]
+}
+
 struct EditCounts {
     var substitutions = 0
     var deletions = 0
@@ -248,6 +270,164 @@ struct WhisperEval {
             tokenizerFolder: cache,
             computeOptions: computeOptions
         )
+
+
+        // Compare source-language recognition with translation under the current
+        // app thresholds and a lenient diagnostic configuration. This isolates
+        // whether blank outputs are caused by decoding gates or translation quality.
+        if requestedMode == "multilingual-controls" {
+            guard let languageManifestPath else {
+                throw NSError(domain: "WhisperEval", code: 9, userInfo: [
+                    NSLocalizedDescriptionKey: "multilingual-controls requires a language-ranges.json manifest."
+                ])
+            }
+            let manifestURL = URL(fileURLWithPath: languageManifestPath)
+            let languageRanges = try JSONDecoder().decode(
+                [LanguageReferenceRange].self,
+                from: Data(contentsOf: manifestURL)
+            )
+            let modeNames = [
+                "forced_transcribe",
+                "forced_translate_default",
+                "forced_translate_lenient",
+                "auto_translate_default",
+                "auto_translate_lenient"
+            ]
+            var allMetrics: [LanguageControlMetrics] = []
+
+            for languageRange in languageRanges {
+                let clipURL = manifestURL.deletingLastPathComponent()
+                    .appendingPathComponent(languageRange.audioFile)
+                guard FileManager.default.fileExists(atPath: clipURL.path) else {
+                    throw NSError(domain: "WhisperEval", code: 10, userInfo: [
+                        NSLocalizedDescriptionKey: "Missing source audio clip: \\(languageRange.audioFile)"
+                    ])
+                }
+
+                print("")
+                print("=== CONTROL CLIP: \\(languageRange.languageCode) (\\(languageRange.languageName)) ===")
+                let detection = try await whisper.detectLanguage(audioPath: clipURL.path)
+                let probabilityMap = detection.langProbs.mapValues { Double($0) }
+                var runMetrics: [ControlRunMetrics] = []
+
+                for modeName in modeNames {
+                    let isTranscribe = modeName == "forced_transcribe"
+                    let isForced = modeName.hasPrefix("forced")
+                    let isLenient = modeName.hasSuffix("lenient")
+                    let task: DecodingTask = isTranscribe ? .transcribe : .translate
+                    let language: String? = isForced ? languageRange.languageCode : nil
+                    let options = DecodingOptions(
+                        task: task,
+                        language: language,
+                        temperatureFallbackCount: 5,
+                        detectLanguage: !isForced,
+                        skipSpecialTokens: true,
+                        suppressBlank: !isLenient,
+                        compressionRatioThreshold: isLenient ? 3.0 : 2.4,
+                        logProbThreshold: isLenient ? -2.0 : -1.0,
+                        noSpeechThreshold: isLenient ? 1.0 : 0.6
+                    )
+
+                    var timedOptions = options
+                    timedOptions.wordTimestamps = true
+                    let startedAt = Date()
+                    let results = try await whisper.transcribe(
+                        audioPath: clipURL.path,
+                        audioInputOptions: AudioInputOptions(audioLoadingMode: .fullFile),
+                        decodeOptions: timedOptions
+                    )
+                    let elapsed = Date().timeIntervalSince(startedAt)
+                    let segments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
+                    let acceptedSegments = segments.filter { segmentRejectionReason($0) == nil }
+                    let hypothesis = segments.map(\\.text).joined(separator: " ")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let filteredHypothesis = acceptedSegments.map(\\.text).joined(separator: " ")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let referenceWords = normalizeTokens(languageRange.referenceEnglish)
+                    let rawWords = normalizeTokens(hypothesis)
+                    let filteredWords = normalizeTokens(filteredHypothesis)
+                    let rawCounts = editCounts(reference: referenceWords, hypothesis: rawWords)
+                    let filteredCounts = editCounts(reference: referenceWords, hypothesis: filteredWords)
+                    let rawErrors = rawCounts.substitutions + rawCounts.deletions + rawCounts.insertions
+                    let filteredErrors = filteredCounts.substitutions + filteredCounts.deletions + filteredCounts.insertions
+                    let rawScore = isTranscribe || referenceWords.isEmpty
+                        ? nil
+                        : max(0.0, 1.0 - Double(rawErrors) / Double(referenceWords.count)) * 100.0
+                    let filteredScore = isTranscribe || referenceWords.isEmpty
+                        ? nil
+                        : max(0.0, 1.0 - Double(filteredErrors) / Double(referenceWords.count)) * 100.0
+
+                    let segmentDiagnostics = segments.map { segment -> SegmentDiagnostic in
+                        let rejection = segmentRejectionReason(segment)
+                        return SegmentDiagnostic(
+                            start: Double(segment.start),
+                            end: Double(segment.end),
+                            noSpeechProbability: Double(segment.noSpeechProb),
+                            averageLogProbability: Double(segment.avgLogprob),
+                            compressionRatio: Double(segment.compressionRatio),
+                            text: segment.text,
+                            accepted: rejection == nil,
+                            rejectionReason: rejection
+                        )
+                    }
+                    let metric = ControlRunMetrics(
+                        mode: modeName,
+                        task: isTranscribe ? "transcribe" : "translate",
+                        configuredLanguage: language,
+                        segmentCount: segments.count,
+                        acceptedSegmentCount: acceptedSegments.count,
+                        rawWordMatchPercent: rawScore,
+                        filteredWordMatchPercent: filteredScore,
+                        transcriptionSeconds: elapsed,
+                        hypothesis: hypothesis,
+                        segments: segmentDiagnostics
+                    )
+                    runMetrics.append(metric)
+                    try hypothesis.write(
+                        to: outputDirectory.appendingPathComponent(
+                            "\\(languageRange.languageCode)-\\(modeName)-hypothesis.txt"
+                        ),
+                        atomically: true,
+                        encoding: .utf8
+                    )
+                    if let filteredScore {
+                        print(String(
+                            format: "%@ | %d segments (%d accepted) | raw %.2f%% filtered %.2f%% | %.1fs",
+                            modeName,
+                            segments.count,
+                            acceptedSegments.count,
+                            rawScore ?? 0,
+                            filteredScore,
+                            elapsed
+                        ))
+                    } else {
+                        print(String(
+                            format: "%@ | %d source segments | %.1fs",
+                            modeName,
+                            segments.count,
+                            elapsed
+                        ))
+                    }
+                }
+
+                allMetrics.append(LanguageControlMetrics(
+                    languageCode: languageRange.languageCode,
+                    languageName: languageRange.languageName,
+                    directDetectedLanguage: detection.language,
+                    directLanguageProbabilities: probabilityMap,
+                    runs: runMetrics
+                ))
+            }
+
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(allMetrics).write(
+                to: outputDirectory.appendingPathComponent("multilingual-control-metrics.json"),
+                options: .atomic
+            )
+            print("MULTILINGUAL TRANSLATION CONTROL MATRIX COMPLETE")
+            return
+        }
 
         // Each clip is transcribed independently. This avoids letting the first
         // language in a combined file bias automatic detection for later clips.
