@@ -9,8 +9,8 @@ settings:
     SWIFT_VERSION: "5.9"
 packages:
   WhisperKit:
-    url: https://github.com/argmaxinc/argmax-oss-swift
-    from: 1.2.0
+    url: https://github.com/kremnyi/argmax-oss-swift
+    revision: 684748b2ad05297ce066f1f1385cd99f5e1fd31a
 schemes:
   SubForge:
     build:

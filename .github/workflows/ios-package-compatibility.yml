@@ -1,0 +1,53 @@
+name: WhisperKit Unicode Compatibility Check
+
+on:
+  push:
+    branches: [diagnostic/whisperkit-unicode-fix]
+    paths:
+      - 'project.yml'
+      - '.github/workflows/ios-package-compatibility.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve forked WhisperKit package
+        run: xcodebuild -resolvePackageDependencies -project SubForge.xcodeproj -scheme SubForge
+
+      - name: Build app for iOS device
+        run: |
+          xcodebuild \
+            -project SubForge.xcodeproj \
+            -scheme SubForge \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Run SRT unit tests on macOS
+        run: |
+          xcodebuild test \
+            -project SubForge.xcodeproj \
+            -scheme SubForgeTests \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO
