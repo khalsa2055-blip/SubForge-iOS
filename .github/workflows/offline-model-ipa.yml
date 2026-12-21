@@ -33,14 +33,16 @@ jobs:
           path: build/offline-models
           key: subforge-offline-whisper-models-v1-626mb-base
 
-      - name: Install model download tool
-        run: python3 -m pip install --upgrade huggingface_hub
+      - name: Install model download tool in an isolated environment
+        run: |
+          python3 -m venv build/hf-venv
+          build/hf-venv/bin/python -m pip install --upgrade huggingface_hub
+          echo "$PWD/build/hf-venv/bin" >> "$GITHUB_PATH"
 
       - name: Download iOS-compatible multilingual models and tokenizers
         shell: bash
         run: |
           set -euo pipefail
-          export PATH="$(python3 -m site --user-base)/bin:$PATH"
           mkdir -p build/offline-models
 
           LARGE_MODEL="build/offline-models/openai_whisper-large-v3-v20240930_626MB"
