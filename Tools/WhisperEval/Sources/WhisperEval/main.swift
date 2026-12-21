@@ -362,12 +362,8 @@ struct WhisperEval {
             )
             let modeNames = [
                 "forced_transcribe_fullfile",
-                "forced_translate_fullfile",
                 "auto_translate_fullfile",
-                "auto_translate_fullfile_vad",
-                "auto_translate_fullfile_vad_low005",
-                "auto_translate_incremental",
-                "auto_translate_incremental_low005"
+                "auto_translate_incremental"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
