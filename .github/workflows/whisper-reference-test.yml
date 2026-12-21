@@ -1,12 +1,12 @@
-name: Whisper Accuracy Calibration (5-Minute Mixed Speech)
+name: Whisper 30-Minute Multilingual Accuracy Benchmark
 
-# Run the focused Whisper calibration when its harness changes.
 on:
   push:
     branches: [main, candidate/medium-model-accuracy]
     paths:
       - 'Tools/WhisperEval/**'
       - '.github/workflows/whisper-reference-test.yml'
+      - 'Tests/MULTILINGUAL_STRESS_TEST.md'
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ permissions:
 jobs:
   compare:
     runs-on: macos-15
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
 
@@ -24,113 +24,57 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Install FFmpeg
-        run: brew install ffmpeg
+      - name: Install FFmpeg and multilingual speech synthesizer
+        run: brew install ffmpeg espeak-ng
 
-      - name: Cache WhisperKit multilingual medium model
+      - name: Cache WhisperKit shipped iOS Large-v3 model
         uses: actions/cache@v4
         with:
-          path: Tools/WhisperEval/.cache/whisperkit-medium
-          key: whisperkit-medium-v1.2-macos15
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
+          key: subforge-whisperkit-large-v3-626mb-macos15-v1
 
-      - name: Generate exact 5-minute mixed-language test video
-        shell: bash
+      - name: Generate exact 30-minute multilingual video and ground truth
         run: |
           set -euo pipefail
           mkdir -p output
-
-          ENGLISH_VOICE=""
-          for candidate in Alex Samantha Tom Victoria; do
-            if say -v "$candidate" -r 120 "This is a clear speech recognition reference recording." -o output/voice-check.aiff >/dev/null 2>&1; then
-              ENGLISH_VOICE="$candidate"
-              break
-            fi
-          done
-          if [[ -z "$ENGLISH_VOICE" ]]; then
-            echo "No supported natural English voice was found." >&2
-            exit 1
-          fi
-
-          SPANISH_VOICE="$(say -v '?' | awk 'tolower($2) ~ /^es[_-]/ {print $1; exit}')"
-          if [[ -z "$SPANISH_VOICE" ]]; then
-            echo "No Spanish macOS speech voice is installed; refusing to label an English-only test as multilingual." >&2
-            say -v '?'
-            exit 1
-          fi
-
-          echo "English voice: $ENGLISH_VOICE"
-          echo "Spanish voice: $SPANISH_VOICE"
-
-          say -v "$ENGLISH_VOICE" -r 120 -f Tools/WhisperEval/reference.txt -o output/clear.aiff
-          say -v "$SPANISH_VOICE" -r 120 -f Tools/WhisperEval/reference-spanish.txt -o output/spanish.aiff
-          say -v "$ENGLISH_VOICE" -r 120 -f Tools/WhisperEval/reference-quiet.txt -o output/quiet.aiff
-          say -v "$ENGLISH_VOICE" -r 120 -f Tools/WhisperEval/reference-second-english.txt -o output/second-clear.aiff
-
-          for name in clear spanish quiet second-clear; do
-            ffmpeg -hide_banner -loglevel error -y -i "output/$name.aiff" -ac 1 -ar 16000 -c:a pcm_s16le "output/$name.wav"
-          done
-
-          # The quiet section is intentionally softer and has light pink noise.
-          ffmpeg -hide_banner -loglevel error -y             -i output/quiet.wav             -f lavfi -i "anoisesrc=color=pink:sample_rate=16000:amplitude=0.08"             -filter_complex "[0:a]volume=0.16[voice];[1:a]volume=0.25[noise];[voice][noise]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[out]"             -map "[out]" -ac 1 -ar 16000 -c:a pcm_s16le output/quiet-noisy.wav
-
-          # Add silence between distinct recordings so VAD can isolate language changes.
-          ffmpeg -hide_banner -loglevel error -y -f lavfi -i "anullsrc=r=16000:cl=mono" \
-            -t 0.7 -ac 1 -ar 16000 -c:a pcm_s16le output/silence.wav
-
-          : > output/concat.txt
-          : > output/reference.txt
-          for cycle in $(seq 1 1); do
-            for clip in clear.wav spanish.wav quiet-noisy.wav second-clear.wav; do
-              printf "file '%s/output/%s'\\n" "$PWD" "$clip" >> output/concat.txt
-              printf "file '%s/output/silence.wav'\\n" "$PWD" >> output/concat.txt
-            done
-            for reference in reference.txt reference-spanish-translation.txt reference-quiet.txt reference-second-english.txt; do
-              cat "Tools/WhisperEval/$reference" >> output/reference.txt
-              printf '\n\n' >> output/reference.txt
-            done
-          done
-
-          ffmpeg -hide_banner -loglevel error -y             -f concat -safe 0 -i output/concat.txt             -ac 1 -ar 16000 -c:a pcm_s16le output/combined.wav
-
-          source_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/combined.wav)"
-          tempo_factor="$(awk -v duration="$source_duration" 'BEGIN { printf "%.8f", duration / 300.0 }')"
-          awk -v factor="$tempo_factor" 'BEGIN { exit !(factor >= 0.5 && factor <= 2.0) }' || {
-            echo "Unable to safely normalize the generated cycle to 5 minutes (atempo=$tempo_factor)." >&2
-            exit 1
-          }
-
-          ffmpeg -hide_banner -loglevel error -y             -i output/combined.wav -af "atempo=$tempo_factor" -t 300             -ac 1 -ar 16000 -c:a pcm_s16le output/reference.wav
-
-          actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/reference.wav)"
-          awk -v duration="$actual_duration" 'BEGIN { exit !(duration >= 299.0 && duration <= 301.0) }' || {
-            echo "Generated audio is not 5 minutes: $actual_duration seconds." >&2
-            exit 1
-          }
-
-          ffmpeg -hide_banner -loglevel error -y             -f lavfi -i 'color=c=0x182334:s=1280x720:r=1'             -i output/reference.wav -t 300 -shortest             -c:v libx264 -preset veryfast -tune stillimage -pix_fmt yuv420p             -c:a aac -b:a 128k -movflags +faststart             output/Whisper-5-Minute-Mixed-Test.mp4
-
-          video_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/Whisper-5-Minute-Mixed-Test.mp4)"
-          awk -v duration="$video_duration" 'BEGIN { exit !(duration >= 299.0 && duration <= 301.0) }' || {
-            echo "Generated video is not 5 minutes: $video_duration seconds." >&2
-            exit 1
-          }
-          printf 'Audio duration: %s seconds\nVideo duration: %s seconds\nTempo factor: %s\nReference words: %s\nEnglish voice: %s\nSpanish voice: %s\n'             "$actual_duration" "$video_duration" "$tempo_factor" "$(wc -w < output/reference.txt | tr -d ' ')" "$ENGLISH_VOICE" "$SPANISH_VOICE"             | tee output/test-details.txt
-          test -s output/Whisper-5-Minute-Mixed-Test.mp4
+          python3 Tools/WhisperEval/generate_multilingual_fixture.py \
+            --output output \
+            --duration 1800
+          test -s output/SubForge-30-Minute-Multilingual-Test.mp4
+          test -s output/reference.wav
           test -s output/reference.txt
+          test -s output/multilingual-manifest.json
 
-      - name: Benchmark multilingual medium English translation on 30-second incremental audio
+      - name: Benchmark the same quantized Large-v3 model bundled in the iOS IPA
         working-directory: Tools/WhisperEval
         run: |
-          swift run -c release WhisperEval             ../../output/Whisper-5-Minute-Mixed-Test.mp4             ../../output/reference.txt             ../../output/evaluation             calibration             medium
+          set -euo pipefail
+          swift run -c release WhisperEval \
+            ../../output/SubForge-30-Minute-Multilingual-Test.mp4 \
+            ../../output/reference.txt \
+            ../../output/evaluation \
+            calibration \
+            large-v3-v20240930_626MB
 
-      - name: Upload 5-minute mixed-speech video, ground truth, metrics, and segment diagnostics
+      - name: Calculate per-language accuracy and verify long-audio coverage
+        run: |
+          set -euo pipefail
+          python3 Tools/WhisperEval/analyze_multilingual_metrics.py \
+            --manifest output/multilingual-manifest.json \
+            --segments output/evaluation/incremental_translate_auto-segment-diagnostics.json \
+            --model-metrics output/evaluation/incremental_translate_auto-metrics.json \
+            --output output/evaluation/per-language-metrics.json
+
+      - name: Upload 30-minute test video, ground truth, transcript, and metrics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: subforge-5-minute-accuracy-calibration
+          name: subforge-30-minute-multilingual-benchmark
           path: |
-            output/Whisper-5-Minute-Mixed-Test.mp4
+            output/SubForge-30-Minute-Multilingual-Test.mp4
+            output/reference.wav
             output/reference.txt
+            output/multilingual-manifest.json
             output/test-details.txt
             output/evaluation/**
           if-no-files-found: warn
