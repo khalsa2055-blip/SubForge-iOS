@@ -1,0 +1,63 @@
+name: Whisper Small Model Multilingual Diagnostic
+
+on:
+  push:
+    branches: [diagnostic/spanish-translation]
+    paths:
+      - '.github/workflows/whisper-small-model-diagnostic.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+
+      - name: Cache production small model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-small
+          key: whisperkit-small-v1.2-macos15
+
+      - name: Generate targeted multilingual speech clips
+        env:
+          WHISPER_EVAL_LANGUAGES: es,fr,ar,ja
+        run: python3 Tools/WhisperEval/generate_multilingual_test.py output
+
+      - name: Detect source language independently and benchmark forced-language small-model translation
+        working-directory: Tools/WhisperEval
+        run: |
+          swift run -c release WhisperEval \
+            ../../output/Whisper-Multilingual-Test.mp4 \
+            ../../output/multilingual-reference-english.txt \
+            ../../output/evaluation \
+            multilingual-calibration \
+            small \
+            ../../output/language-ranges.json
+
+      - name: Upload small-model language diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-small-model-multilingual-diagnostic
+          path: |
+            output/Whisper-Multilingual-Test.mp4
+            output/multilingual-test-details.txt
+            output/multilingual-reference-english.txt
+            output/language-ranges.json
+            output/evaluation/**
+          if-no-files-found: warn
+          retention-days: 30
