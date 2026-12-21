@@ -113,6 +113,27 @@ struct ForceTokenAtPositionFilter: LogitsFiltering {
     }
 }
 
+
+struct SuppressBlankAfterTimestampFilter: LogitsFiltering {
+    let specialTokens: SpecialTokens
+
+    func filterLogits(_ logits: MLMultiArray, withTokens tokens: [Int]) -> MLMultiArray {
+        guard tokens.count == 4,
+              let lastToken = tokens.last,
+              lastToken >= specialTokens.timeTokenBegin else {
+            return logits
+        }
+        logits.fill(
+            indexes: [
+                [0, 0, specialTokens.whitespaceToken],
+                [0, 0, specialTokens.endToken]
+            ],
+            with: -FloatType.infinity
+        )
+        return logits
+    }
+}
+
 struct EditCounts {
     var substitutions = 0
     var deletions = 0
@@ -304,7 +325,10 @@ struct WhisperEval {
                 [LanguageReferenceRange].self,
                 from: Data(contentsOf: manifestURL)
             )
-            let modeNames = ["auto_translate_no_prefill_forced_tokens"]
+            let modeNames = [
+                "auto_translate_no_prefill_forced_tokens",
+                "auto_translate_no_prefill_forced_tokens_suppress_after_timestamp"
+            ]
             var allMetrics: [LanguageControlMetrics] = []
 
             for languageRange in languageRanges {
@@ -324,7 +348,8 @@ struct WhisperEval {
 
                 for modeName in modeNames {
                     let isTranscribe = modeName.contains("transcribe")
-                    let isForcedNoPrefillTask = modeName == "auto_translate_no_prefill_forced_tokens"
+                    let isForcedNoPrefillTask = modeName.hasPrefix("auto_translate_no_prefill_forced_tokens")
+                    let suppressAfterTimestamp = modeName.hasSuffix("suppress_after_timestamp")
                     let isForced = modeName.hasPrefix("forced") || isForcedNoPrefillTask
                     let isLenient = modeName.hasSuffix("lenient")
                     let isPrefillOff = isForcedNoPrefillTask
@@ -341,10 +366,14 @@ struct WhisperEval {
                                 NSLocalizedDescriptionKey: "Could not resolve language token for \(detection.language)."
                             ])
                         }
-                        whisper.textDecoder.logitsFilters = [
+                        var filters: [any LogitsFiltering] = [
                             ForceTokenAtPositionFilter(tokenPosition: 1, tokenID: detectedLanguageToken),
                             ForceTokenAtPositionFilter(tokenPosition: 2, tokenID: tokenizer.specialTokens.translateToken)
                         ]
+                        if suppressAfterTimestamp {
+                            filters.append(SuppressBlankAfterTimestampFilter(specialTokens: tokenizer.specialTokens))
+                        }
+                        whisper.textDecoder.logitsFilters = filters
                     } else {
                         whisper.textDecoder.logitsFilters = nil
                     }
