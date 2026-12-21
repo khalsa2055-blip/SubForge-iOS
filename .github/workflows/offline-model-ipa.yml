@@ -1,0 +1,149 @@
+name: SubForge Offline Model-Bundled IPA
+
+on:
+  push:
+    branches:
+      - candidate/medium-model-accuracy
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'project.yml'
+      - '.github/workflows/offline-model-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Cache offline multilingual model files
+        uses: actions/cache@v4
+        with:
+          path: build/offline-models
+          key: subforge-offline-whisper-models-v1-626mb-base
+
+      - name: Install model download tool
+        run: python3 -m pip install --upgrade huggingface_hub
+
+      - name: Download iOS-compatible multilingual models and tokenizers
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$(python3 -m site --user-base)/bin:$PATH"
+          mkdir -p build/offline-models
+
+          LARGE_MODEL="build/offline-models/openai_whisper-large-v3-v20240930_626MB"
+          BASE_MODEL="build/offline-models/openai_whisper-base"
+
+          if [[ ! -d "$LARGE_MODEL/AudioEncoder.mlmodelc" ]]; then
+            hf download argmaxinc/whisperkit-coreml \
+              openai_whisper-large-v3-v20240930_626MB \
+              --revision b58713ce1a440dbe3a4d8478becf921930c140e9 \
+              --local-dir build/offline-models
+          fi
+
+          if [[ ! -d "$BASE_MODEL/AudioEncoder.mlmodelc" ]]; then
+            hf download argmaxinc/whisperkit-coreml \
+              openai_whisper-base \
+              --local-dir build/offline-models
+          fi
+
+          hf download openai/whisper-large-v3 \
+            tokenizer.json tokenizer_config.json \
+            --local-dir "$LARGE_MODEL"
+
+          hf download openai/whisper-base \
+            tokenizer.json tokenizer_config.json \
+            --local-dir "$BASE_MODEL"
+
+          for model in "$LARGE_MODEL" "$BASE_MODEL"; do
+            test -d "$model/AudioEncoder.mlmodelc"
+            test -d "$model/MelSpectrogram.mlmodelc"
+            test -d "$model/TextDecoder.mlmodelc"
+            test -s "$model/config.json"
+            test -s "$model/tokenizer.json"
+            test -s "$model/tokenizer_config.json"
+          done
+
+          du -sh "$LARGE_MODEL" "$BASE_MODEL"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        run: xcodebuild -resolvePackageDependencies -project SubForge.xcodeproj -scheme SubForge
+
+      - name: Build for iOS device
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SubForge.xcodeproj \
+            -scheme SubForge \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project SubForge.xcodeproj \
+            -scheme SubForgeTests \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Insert offline models into the app bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/SubForge.app"
+          test -d "$APP_PATH"
+
+          mkdir -p "$APP_PATH/Models"
+          ditto \
+            build/offline-models/openai_whisper-large-v3-v20240930_626MB \
+            "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB"
+          ditto \
+            build/offline-models/openai_whisper-base \
+            "$APP_PATH/Models/openai_whisper-base"
+
+          test -s "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/tokenizer.json"
+          test -s "$APP_PATH/Models/openai_whisper-base/tokenizer.json"
+          test -d "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/AudioEncoder.mlmodelc"
+          test -d "$APP_PATH/Models/openai_whisper-base/AudioEncoder.mlmodelc"
+          du -sh "$APP_PATH/Models"
+
+      - name: Package offline IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/SubForge.app build/Payload/
+          (cd build && zip -qr SubForge-offline.ipa Payload)
+          test -s build/SubForge-offline.ipa
+          ls -lh build/SubForge-offline.ipa
+
+      - name: Upload offline model-bundled IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-Offline-IPA
+          path: build/SubForge-offline.ipa
+          retention-days: 30
+          compression-level: 0
