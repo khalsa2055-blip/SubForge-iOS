@@ -335,7 +335,8 @@ struct WhisperEval {
             )
             let modeNames = [
                 "auto_translate_no_prefill_forced_tokens",
-                "auto_translate_no_prefill_forced_tokens_suppress_after_task"
+                "auto_translate_no_prefill_forced_tokens_suppress_after_task",
+                "auto_translate_no_prefill_forced_tokens_no_timestamps"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -357,7 +358,9 @@ struct WhisperEval {
                 for modeName in modeNames {
                     let isTranscribe = modeName.contains("transcribe")
                     let isForcedNoPrefillTask = modeName.hasPrefix("auto_translate_no_prefill_forced_tokens")
-                    let suppressAfterTask = modeName.hasSuffix("suppress_after_task")
+                    let suppressAfterTask = modeName.hasSuffix("suppress_after_task") ||
+                        modeName.hasSuffix("no_timestamps")
+                    let isNoTimestamps = modeName.hasSuffix("no_timestamps")
                     let isForced = modeName.hasPrefix("forced") || isForcedNoPrefillTask
                     let isLenient = modeName.hasSuffix("lenient")
                     let isPrefillOff = isForcedNoPrefillTask
@@ -390,6 +393,7 @@ struct WhisperEval {
                         language: language,
                         temperatureFallbackCount: isNoFallback ? 0 : 5,
                         usePrefillPrompt: !isPrefillOff,
+                        withoutTimestamps: isNoTimestamps,
                         detectLanguage: !isForced,
                         skipSpecialTokens: true,
                         suppressBlank: !isLenient,
@@ -399,7 +403,7 @@ struct WhisperEval {
                     )
 
                     var timedOptions = options
-                    timedOptions.wordTimestamps = true
+                    timedOptions.wordTimestamps = !isNoTimestamps
                     let startedAt = Date()
                     let results = try await whisper.transcribe(
                         audioPath: clipURL.path,
