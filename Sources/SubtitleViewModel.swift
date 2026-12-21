@@ -151,25 +151,32 @@ final class SubtitleViewModel: ObservableObject {
 
                 let modelDirectory = try modelStorageDirectory()
                 let cachedModelPath = UserDefaults.standard.string(forKey: "SubForge.cachedWhisperModelPath")
+
+                // Select from WhisperKit's device-specific offline support table before
+                // loading weights. Older iPhones go straight to multilingual base instead
+                // of trying to allocate a large Core ML model that they cannot support.
+                let quantizedLargeModelID = "openai_whisper-large-v3-v20240930_626MB"
+                let supportedModels = WhisperKit.recommendedModels().supported
+                let selectedVariant = supportedModels.contains(quantizedLargeModelID)
+                    ? "large-v3-v20240930_626MB"
+                    : "base"
                 let primaryModelFolder = offlineModelDirectory(
-                    variant: "large-v3-v20240930_626MB",
+                    variant: selectedVariant,
                     cachedModelPath: cachedModelPath
                 )
-                let fallbackModelFolder = offlineModelDirectory(
-                    variant: "base",
-                    cachedModelPath: cachedModelPath
-                )
+                let fallbackModelFolder = selectedVariant == "base"
+                    ? nil
+                    : offlineModelDirectory(variant: "base", cachedModelPath: cachedModelPath)
                 guard let primaryModelFolder else {
                     throw NSError(
                         domain: "SubForge",
                         code: 10,
-                        userInfo: [NSLocalizedDescriptionKey: "The bundled offline speech model is missing. Reinstall the offline model-bundled IPA."]
+                        userInfo: [NSLocalizedDescriptionKey: "The required offline speech model is missing. Reinstall the offline model-bundled IPA."]
                     )
                 }
 
-                // Prefer the 4-bit multilingual large-v3 model that Argmax lists for
-                // supported iOS devices. Keep multilingual base as a fully local fallback
-                // for older or memory-constrained devices. Do not contact the model hub.
+                // Use 4-bit multilingual large-v3 where the device support table allows it;
+                // otherwise use the bundled multilingual base model. Never query a model hub.
                 let computeOptions = ModelComputeOptions(
                     melCompute: .all,
                     audioEncoderCompute: .all,
