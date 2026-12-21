@@ -1,5 +1,10 @@
 name: Whisper Small Model Translation Control Matrix
 on:
+  push:
+    branches: [diagnostic/force-translate-prefill-workaround]
+    paths:
+      - 'Tools/WhisperEval/Sources/WhisperEval/main.swift'
+      - '.github/workflows/whisper-small-model-diagnostic.yml'
   workflow_dispatch:
 
 
