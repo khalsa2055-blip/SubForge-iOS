@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreML
 import Foundation
 import WhisperKit
 
@@ -93,6 +94,23 @@ struct LanguageControlMetrics: Codable {
     let directDetectedLanguage: String
     let directLanguageProbabilities: [String: Double]
     let runs: [ControlRunMetrics]
+}
+
+
+struct ForceTokenAtPositionFilter: LogitsFiltering {
+    let tokenPosition: Int
+    let tokenID: Int
+
+    func filterLogits(_ logits: MLMultiArray, withTokens tokens: [Int]) -> MLMultiArray {
+        guard tokens.count == tokenPosition else { return logits }
+        if tokenID > 0 {
+            logits.fillLastDimension(indexes: 0..<tokenID, with: -.infinity)
+        }
+        if tokenID + 1 < logits.count {
+            logits.fillLastDimension(indexes: (tokenID + 1)..<logits.count, with: -.infinity)
+        }
+        return logits
+    }
 }
 
 struct EditCounts {
@@ -286,17 +304,7 @@ struct WhisperEval {
                 [LanguageReferenceRange].self,
                 from: Data(contentsOf: manifestURL)
             )
-            let modeNames = [
-                "forced_transcribe",
-                "forced_translate_default",
-                "forced_translate_lenient",
-                "auto_translate_default",
-                "auto_translate_lenient",
-                "auto_transcribe_prefill_off",
-                "auto_translate_prefill_off",
-                "auto_transcribe_no_fallback",
-                "auto_translate_no_fallback"
-            ]
+            let modeNames = ["auto_translate_no_prefill_forced_tokens"]
             var allMetrics: [LanguageControlMetrics] = []
 
             for languageRange in languageRanges {
@@ -316,12 +324,30 @@ struct WhisperEval {
 
                 for modeName in modeNames {
                     let isTranscribe = modeName.contains("transcribe")
-                    let isForced = modeName.hasPrefix("forced")
+                    let isForcedNoPrefillTask = modeName == "auto_translate_no_prefill_forced_tokens"
+                    let isForced = modeName.hasPrefix("forced") || isForcedNoPrefillTask
                     let isLenient = modeName.hasSuffix("lenient")
-                    let isPrefillOff = modeName.hasSuffix("prefill_off")
+                    let isPrefillOff = isForcedNoPrefillTask
                     let isNoFallback = modeName.hasSuffix("no_fallback")
                     let task: DecodingTask = isTranscribe ? .transcribe : .translate
-                    let language: String? = isForced ? languageRange.languageCode : nil
+                    let language: String? = isForcedNoPrefillTask
+                        ? detection.language
+                        : (isForced ? languageRange.languageCode : nil)
+
+                    if isForcedNoPrefillTask {
+                        guard let tokenizer = whisper.tokenizer,
+                              let detectedLanguageToken = tokenizer.convertTokenToId("<|\\(detection.language)|>") else {
+                            throw NSError(domain: "WhisperEval", code: 11, userInfo: [
+                                NSLocalizedDescriptionKey: "Could not resolve language token for \\(detection.language)."
+                            ])
+                        }
+                        whisper.textDecoder.logitsFilters = [
+                            ForceTokenAtPositionFilter(tokenPosition: 1, tokenID: detectedLanguageToken),
+                            ForceTokenAtPositionFilter(tokenPosition: 2, tokenID: tokenizer.specialTokens.translateToken)
+                        ]
+                    } else {
+                        whisper.textDecoder.logitsFilters = nil
+                    }
                     let options = DecodingOptions(
                         task: task,
                         language: language,

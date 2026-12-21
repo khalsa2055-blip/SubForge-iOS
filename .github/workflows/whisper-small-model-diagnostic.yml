@@ -1,15 +1,7 @@
 name: Whisper Small Model Translation Control Matrix
-
 on:
-  push:
-    branches: [diagnostic/translation-controls-20261221]
-    paths:
-      - '.github/workflows/whisper-small-model-diagnostic.yml'
-      - 'Tools/WhisperEval/Sources/WhisperEval/main.swift'
   workflow_dispatch:
 
-permissions:
-  contents: read
 
 jobs:
   compare:
