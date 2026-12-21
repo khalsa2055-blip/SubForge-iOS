@@ -364,8 +364,11 @@ struct WhisperEval {
                 from: Data(contentsOf: manifestURL)
             )
             let modeNames = [
+                "forced_transcribe_with_timestamps_wordts_on_fallback5",
+                "forced_translate_with_timestamps_wordts_on_fallback5",
                 "auto_translate_with_timestamps_wordts_on_fallback5"
             ]
+            print("MODEL_DIAGNOSTIC: requested=\\(requestedModel) resolvedVariant=\\(whisper.modelVariant) multilingual=\\(whisper.textDecoder.isModelMultilingual) logitsSize=\\(whisper.textDecoder.logitsSize.map(String.init) ?? "nil") modelFolder=\\(whisper.modelFolder?.path ?? "nil")")
             var allMetrics: [LanguageControlMetrics] = []
 
             for languageRange in languageRanges {
