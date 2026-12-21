@@ -364,10 +364,7 @@ struct WhisperEval {
                 from: Data(contentsOf: manifestURL)
             )
             let modeNames = [
-                "auto_translate_with_timestamps_wordts_on_fallback5",
-                "auto_translate_with_timestamps_wordts_on_fallback5_nospeechnil",
-                "auto_translate_without_timestamps_wordts_on_fallback5",
-                "auto_translate_without_timestamps_wordts_on_fallback5_nospeechnil"
+                "auto_translate_with_timestamps_wordts_on_fallback5"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
