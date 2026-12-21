@@ -339,8 +339,6 @@ struct WhisperEval {
                 from: Data(contentsOf: manifestURL)
             )
             let modeNames = [
-                "forced_transcribe_wav",
-                "forced_transcribe_m4a",
                 "forced_translate_wav",
                 "forced_translate_m4a"
             ]

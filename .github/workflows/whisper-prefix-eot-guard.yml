@@ -1,0 +1,77 @@
+name: WhisperKit Forced-Prefix EOT Guard Diagnostic
+
+on:
+  push:
+    branches: [diagnostic/whisperkit-prefix-eot-guard]
+    paths:
+      - 'Tools/WhisperEval/Sources/WhisperEval/main.swift'
+      - 'Tools/WhisperEval/generate_multilingual_test.py'
+      - 'Tools/WhisperEval/patch-whisperkit-prefill-guard.py'
+      - '.github/workflows/whisper-prefix-eot-guard.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+
+      - name: Cache production small model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-small
+          key: whisperkit-small-v1.2-macos15
+
+      - name: Generate French and Arabic source WAV and video clips
+        env:
+          WHISPER_EVAL_LANGUAGES: fr,ar
+        run: python3 Tools/WhisperEval/generate_multilingual_test.py output
+
+      - name: Resolve exact WhisperKit 1.2.0 checkout
+        working-directory: Tools/WhisperEval
+        run: swift package resolve
+
+      - name: Apply forced-prefix EOT guard to diagnostic checkout
+        working-directory: Tools/WhisperEval
+        run: python3 patch-whisperkit-prefill-guard.py
+
+      - name: Compare WAV and AVFoundation M4A using patched decoder
+        working-directory: Tools/WhisperEval
+        run: |
+          swift run -c release WhisperEval \
+            ../../output/Whisper-Multilingual-Test.mp4 \
+            ../../output/multilingual-reference-english.txt \
+            ../../output/evaluation \
+            multilingual-controls \
+            small \
+            ../../output/language-ranges.json
+
+      - name: Upload patched-decoder diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-prefill-eot-guard-diagnostic
+          path: |
+            output/Whisper-Multilingual-Test.mp4
+            output/video-*.mp4
+            output/source-*.wav
+            output/app-compatible-*.m4a
+            output/multilingual-test-details.txt
+            output/multilingual-reference-english.txt
+            output/language-ranges.json
+            output/evaluation/**
+          if-no-files-found: warn
+          retention-days: 30
