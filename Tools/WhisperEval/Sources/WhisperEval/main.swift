@@ -291,7 +291,11 @@ struct WhisperEval {
                 "forced_translate_default",
                 "forced_translate_lenient",
                 "auto_translate_default",
-                "auto_translate_lenient"
+                "auto_translate_lenient",
+                "auto_transcribe_prefill_off",
+                "auto_translate_prefill_off",
+                "auto_transcribe_no_fallback",
+                "auto_translate_no_fallback"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -311,15 +315,18 @@ struct WhisperEval {
                 var runMetrics: [ControlRunMetrics] = []
 
                 for modeName in modeNames {
-                    let isTranscribe = modeName == "forced_transcribe"
+                    let isTranscribe = modeName.contains("transcribe")
                     let isForced = modeName.hasPrefix("forced")
                     let isLenient = modeName.hasSuffix("lenient")
+                    let isPrefillOff = modeName.hasSuffix("prefill_off")
+                    let isNoFallback = modeName.hasSuffix("no_fallback")
                     let task: DecodingTask = isTranscribe ? .transcribe : .translate
                     let language: String? = isForced ? languageRange.languageCode : nil
                     let options = DecodingOptions(
                         task: task,
                         language: language,
-                        temperatureFallbackCount: 5,
+                        temperatureFallbackCount: isNoFallback ? 0 : 5,
+                        usePrefillPrompt: !isPrefillOff,
                         detectLanguage: !isForced,
                         skipSpecialTokens: true,
                         suppressBlank: !isLenient,
