@@ -207,6 +207,9 @@ func extractAppCompatibleAudio(
     }
 
     let outputURL = outputDirectory.appendingPathComponent(filename)
+    if FileManager.default.fileExists(atPath: outputURL.path) {
+        try FileManager.default.removeItem(at: outputURL)
+    }
     session.outputURL = outputURL
     session.outputFileType = .m4a
     await withCheckedContinuation { continuation in
