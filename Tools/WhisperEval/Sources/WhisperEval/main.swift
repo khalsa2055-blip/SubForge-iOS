@@ -427,7 +427,7 @@ struct WhisperEval {
                     let results = try await whisper.transcribe(
                         audioPath: inputURL.path,
                         audioInputOptions: AudioInputOptions(audioLoadingMode: .fullFile),
-                        decodeOptions: timedOptions
+                        decodeOptions: options
                     )
                     let elapsed = Date().timeIntervalSince(startedAt)
                     let segments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
@@ -445,10 +445,10 @@ struct WhisperEval {
                     let filteredCounts = editCounts(reference: referenceWords, hypothesis: filteredWords)
                     let rawErrors = rawCounts.substitutions + rawCounts.deletions + rawCounts.insertions
                     let filteredErrors = filteredCounts.substitutions + filteredCounts.deletions + filteredCounts.insertions
-                    let rawScore = isTranscribe || referenceWords.isEmpty
+                    let rawScore = referenceWords.isEmpty
                         ? nil
                         : max(0.0, 1.0 - Double(rawErrors) / Double(referenceWords.count)) * 100.0
-                    let filteredScore = isTranscribe || referenceWords.isEmpty
+                    let filteredScore = referenceWords.isEmpty
                         ? nil
                         : max(0.0, 1.0 - Double(filteredErrors) / Double(referenceWords.count)) * 100.0
 
