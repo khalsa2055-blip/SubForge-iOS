@@ -157,9 +157,12 @@ final class SubtitleViewModel: ObservableObject {
                 // of trying to allocate a large Core ML model that they cannot support.
                 let quantizedLargeModelID = "openai_whisper-large-v3-v20240930_626MB"
                 let supportedModels = WhisperKit.recommendedModels().supported
-                let selectedVariant = supportedModels.contains(quantizedLargeModelID)
-                    ? "large-v3-v20240930_626MB"
-                    : "base"
+                let selectedVariant = WhisperModelCache.preferredVariant(
+                    supportedModels: supportedModels,
+                    preferredModelID: quantizedLargeModelID,
+                    preferredVariant: "large-v3-v20240930_626MB",
+                    fallbackVariant: "base"
+                )
                 let primaryModelFolder = offlineModelDirectory(
                     variant: selectedVariant,
                     cachedModelPath: cachedModelPath
