@@ -129,7 +129,11 @@ jobs:
           test -s "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/tokenizer.json"
           test -s "$APP_PATH/Models/openai_whisper-base/tokenizer.json"
           test -d "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/AudioEncoder.mlmodelc"
+          test -d "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/TextDecoder.mlmodelc"
+          test -d "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/MelSpectrogram.mlmodelc"
           test -d "$APP_PATH/Models/openai_whisper-base/AudioEncoder.mlmodelc"
+          test -d "$APP_PATH/Models/openai_whisper-base/TextDecoder.mlmodelc"
+          test -d "$APP_PATH/Models/openai_whisper-base/MelSpectrogram.mlmodelc"
           du -sh "$APP_PATH/Models"
 
       - name: Package offline IPA
@@ -140,6 +144,13 @@ jobs:
           cp -R build/DerivedData/Build/Products/Release-iphoneos/SubForge.app build/Payload/
           (cd build && zip -qr SubForge-offline.ipa Payload)
           test -s build/SubForge-offline.ipa
+
+          # Verify the actual IPA archive, not just the pre-package app directory.
+          unzip -Z1 build/SubForge-offline.ipa > build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3-v20240930_626MB/tokenizer.json" build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3-v20240930_626MB/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/openai_whisper-base/tokenizer.json" build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/openai_whisper-base/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
           ls -lh build/SubForge-offline.ipa
 
       - name: Upload offline model-bundled IPA
