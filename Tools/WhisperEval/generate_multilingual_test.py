@@ -87,6 +87,7 @@ for item in DATA:
     ranges.append({
         "languageCode": code,
         "languageName": item["name"],
+        "audioFile": wav_path.name,
         "startSeconds": round(cursor, 4),
         "endSeconds": round(cursor + clip_duration, 4),
         "referenceEnglish": item["englishReference"]
