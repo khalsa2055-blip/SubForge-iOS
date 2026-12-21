@@ -196,6 +196,13 @@ final class SubtitleViewModel: ObservableObject {
                 }
                 try Task.checkCancellation()
 
+                // A lower energy threshold preserves quieter speech boundaries on medium.
+                // Keep small's existing VAD behavior unchanged when it is used as fallback.
+                let usesMediumModel = whisper.modelVariant == .medium
+                if usesMediumModel {
+                    whisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
+                }
+
                 status = "Listening and writing the transcript…"
                 progress = 0.15
                 var options = DecodingOptions(
@@ -208,6 +215,9 @@ final class SubtitleViewModel: ObservableObject {
                     logProbThreshold: -1.0,
                     noSpeechThreshold: 0.6
                 )
+                if usesMediumModel {
+                    options.chunkingStrategy = .vad
+                }
                 let audioAsset = AVURLAsset(url: audioURL)
                 let audioDuration = try await audioAsset.load(.duration).seconds
                 try Task.checkCancellation()
