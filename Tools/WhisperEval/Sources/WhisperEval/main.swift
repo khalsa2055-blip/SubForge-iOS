@@ -352,30 +352,30 @@ struct WhisperEval {
                     .appendingPathComponent(languageRange.audioFile)
                 guard FileManager.default.fileExists(atPath: clipURL.path) else {
                     throw NSError(domain: "WhisperEval", code: 10, userInfo: [
-                        NSLocalizedDescriptionKey: "Missing source audio clip: \\(languageRange.audioFile)"
+                        NSLocalizedDescriptionKey: "Missing source audio clip: \(languageRange.audioFile)"
                     ])
                 }
                 guard let videoFile = languageRange.videoFile else {
                     throw NSError(domain: "WhisperEval", code: 12, userInfo: [
-                        NSLocalizedDescriptionKey: "Missing per-language video file for \\(languageRange.languageCode)."
+                        NSLocalizedDescriptionKey: "Missing per-language video file for \(languageRange.languageCode)."
                     ])
                 }
                 let clipVideoURL = manifestURL.deletingLastPathComponent().appendingPathComponent(videoFile)
                 guard FileManager.default.fileExists(atPath: clipVideoURL.path) else {
                     throw NSError(domain: "WhisperEval", code: 13, userInfo: [
-                        NSLocalizedDescriptionKey: "Missing video clip: \\(videoFile)"
+                        NSLocalizedDescriptionKey: "Missing video clip: \(videoFile)"
                     ])
                 }
 
                 let extractedM4A = try await extractAppCompatibleAudio(
                     from: clipVideoURL,
                     into: outputDirectory,
-                    filename: "app-compatible-\\(languageRange.languageCode).m4a"
+                    filename: "app-compatible-\(languageRange.languageCode).m4a"
                 )
 
                 print("")
-                print("=== INPUT PATH CLIP: \\(languageRange.languageCode) (\\(languageRange.languageName)) ===")
-                print("WAV: \\(clipURL.lastPathComponent) | AVFoundation M4A: \\(extractedM4A.lastPathComponent)")
+                print("=== INPUT PATH CLIP: \(languageRange.languageCode) (\(languageRange.languageName)) ===")
+                print("WAV: \(clipURL.lastPathComponent) | AVFoundation M4A: \(extractedM4A.lastPathComponent)")
                 let detection = try await whisper.detectLanguage(audioPath: clipURL.path)
                 let probabilityMap = detection.langProbs.mapValues { Double($0) }
                 var runMetrics: [ControlRunMetrics] = []
@@ -456,7 +456,7 @@ struct WhisperEval {
                     runMetrics.append(metric)
                     try hypothesis.write(
                         to: outputDirectory.appendingPathComponent(
-                            "\\(languageRange.languageCode)-\\(modeName)-hypothesis.txt"
+                            "\(languageRange.languageCode)-\(modeName)-hypothesis.txt"
                         ),
                         atomically: true,
                         encoding: .utf8
