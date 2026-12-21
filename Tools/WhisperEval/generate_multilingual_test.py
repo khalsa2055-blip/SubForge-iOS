@@ -11,7 +11,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 OUTPUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT.parent.parent / "output"
 OUTPUT.mkdir(parents=True, exist_ok=True)
-DATA = json.loads((ROOT / "multilingual-reference.json").read_text(encoding="utf-8"))
+ALL_DATA = json.loads((ROOT / "multilingual-reference.json").read_text(encoding="utf-8"))
+requested_languages = {
+    code.strip().lower()
+    for code in __import__("os").environ.get("WHISPER_EVAL_LANGUAGES", "").split(",")
+    if code.strip()
+}
+DATA = [
+    item for item in ALL_DATA
+    if not requested_languages or item["code"].lower() in requested_languages
+]
+unknown_languages = requested_languages - {item["code"].lower() for item in ALL_DATA}
+if unknown_languages:
+    raise SystemExit(f"Unknown language codes requested: {', '.join(sorted(unknown_languages))}")
+if not DATA:
+    raise SystemExit("No language references selected for the benchmark.")
 
 
 def run(args: list[str]) -> str:
