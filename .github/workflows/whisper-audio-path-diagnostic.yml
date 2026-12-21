@@ -1,0 +1,67 @@
+name: WhisperKit AVFoundation Audio Input Path Diagnostic
+
+on:
+  push:
+    branches: [diagnostic/avfoundation-audio-path]
+    paths:
+      - 'Tools/WhisperEval/Sources/WhisperEval/main.swift'
+      - 'Tools/WhisperEval/generate_multilingual_test.py'
+      - '.github/workflows/whisper-audio-path-diagnostic.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+
+      - name: Cache production small model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-small
+          key: whisperkit-small-v1.2-macos15
+
+      - name: Generate French, Arabic and Japanese source WAV and video clips
+        env:
+          WHISPER_EVAL_LANGUAGES: fr,ar,ja
+        run: python3 Tools/WhisperEval/generate_multilingual_test.py output
+
+      - name: Compare source WAV with AVFoundation-extracted M4A
+        working-directory: Tools/WhisperEval
+        run: |
+          swift run -c release WhisperEval \
+            ../../output/Whisper-Multilingual-Test.mp4 \
+            ../../output/multilingual-reference-english.txt \
+            ../../output/evaluation \
+            multilingual-controls \
+            small \
+            ../../output/language-ranges.json
+
+      - name: Upload WAV versus M4A diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-avfoundation-audio-path-diagnostic
+          path: |
+            output/Whisper-Multilingual-Test.mp4
+            output/video-*.mp4
+            output/source-*.wav
+            output/multilingual-test-details.txt
+            output/multilingual-reference-english.txt
+            output/language-ranges.json
+            output/evaluation/**
+          if-no-files-found: warn
+          retention-days: 30

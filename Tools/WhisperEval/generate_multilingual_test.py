@@ -96,12 +96,23 @@ for item in DATA:
         skipped.append(f'{code} ({item["name"]}): generation failed: {error}')
         continue
 
+    clip_video_path = OUTPUT / f"video-{code}.mp4"
+    subprocess.run([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "lavfi", "-i", "color=c=0x182334:s=1280x720:r=1",
+        "-i", str(wav_path), "-t", f"{clip_duration:.4f}", "-shortest",
+        "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+        "-movflags", "+faststart", str(clip_video_path)
+    ], check=True)
+
     available.append(f'{code} ({item["name"]}) voice={voice}, duration={clip_duration:.2f}s')
     concat_entries.append(wav_path)
     ranges.append({
         "languageCode": code,
         "languageName": item["name"],
         "audioFile": wav_path.name,
+        "videoFile": clip_video_path.name,
         "startSeconds": round(cursor, 4),
         "endSeconds": round(cursor + clip_duration, 4),
         "referenceEnglish": item["englishReference"]
