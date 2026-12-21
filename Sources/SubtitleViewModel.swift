@@ -205,7 +205,7 @@ final class SubtitleViewModel: ObservableObject {
                 // Preserve quieter speech boundaries without applying a second,
                 // aggressive no-speech cutoff to valid low-volume speech.
                 let usesLargeModel = whisper.modelVariant == .largev3
-                if usesMediumModel {
+                if usesLargeModel {
                     whisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
                 }
 
