@@ -335,7 +335,6 @@ struct WhisperEval {
             )
             let modeNames = [
                 "auto_translate_no_prefill_forced_tokens",
-                "auto_translate_no_prefill_forced_tokens_suppress_after_timestamp",
                 "auto_translate_no_prefill_forced_tokens_suppress_after_task"
             ]
             var allMetrics: [LanguageControlMetrics] = []
@@ -358,7 +357,6 @@ struct WhisperEval {
                 for modeName in modeNames {
                     let isTranscribe = modeName.contains("transcribe")
                     let isForcedNoPrefillTask = modeName.hasPrefix("auto_translate_no_prefill_forced_tokens")
-                    let suppressAfterTimestamp = modeName.hasSuffix("suppress_after_timestamp")
                     let suppressAfterTask = modeName.hasSuffix("suppress_after_task")
                     let isForced = modeName.hasPrefix("forced") || isForcedNoPrefillTask
                     let isLenient = modeName.hasSuffix("lenient")
@@ -380,9 +378,6 @@ struct WhisperEval {
                             ForceTokenAtPositionFilter(tokenPosition: 1, tokenID: detectedLanguageToken),
                             ForceTokenAtPositionFilter(tokenPosition: 2, tokenID: tokenizer.specialTokens.translateToken)
                         ]
-                        if suppressAfterTimestamp {
-                            filters.append(SuppressBlankAfterTimestampFilter(specialTokens: tokenizer.specialTokens))
-                        }
                         if suppressAfterTask {
                             filters.append(SuppressBlankAfterTaskFilter(specialTokens: tokenizer.specialTokens))
                         }
