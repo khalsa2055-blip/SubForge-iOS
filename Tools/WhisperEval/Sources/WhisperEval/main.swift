@@ -334,9 +334,8 @@ struct WhisperEval {
                 from: Data(contentsOf: manifestURL)
             )
             let modeNames = [
-                "auto_translate_no_prefill_forced_tokens",
-                "auto_translate_no_prefill_forced_tokens_suppress_after_task",
-                "auto_translate_no_prefill_forced_tokens_no_timestamps"
+                "forced_transcribe_first_token_fallback",
+                "forced_translate_first_token_fallback"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -357,11 +356,11 @@ struct WhisperEval {
 
                 for modeName in modeNames {
                     let isTranscribe = modeName.contains("transcribe")
-                    let isForcedNoPrefillTask = modeName.hasPrefix("auto_translate_no_prefill_forced_tokens")
-                    let suppressAfterTask = modeName.hasSuffix("suppress_after_task") ||
-                        modeName.hasSuffix("no_timestamps")
-                    let isNoTimestamps = modeName.hasSuffix("no_timestamps")
-                    let isForced = modeName.hasPrefix("forced") || isForcedNoPrefillTask
+                    let isForcedNoPrefillTask = false
+                    let suppressAfterTask = false
+                    let isNoTimestamps = false
+                    let isFirstTokenFallback = modeName.hasSuffix("first_token_fallback")
+                    let isForced = modeName.hasPrefix("forced")
                     let isLenient = modeName.hasSuffix("lenient")
                     let isPrefillOff = isForcedNoPrefillTask
                     let isNoFallback = modeName.hasSuffix("no_fallback")
@@ -399,7 +398,8 @@ struct WhisperEval {
                         suppressBlank: !isLenient,
                         compressionRatioThreshold: isLenient ? 3.0 : 2.4,
                         logProbThreshold: isLenient ? -2.0 : -1.0,
-                        noSpeechThreshold: isLenient ? 1.0 : 0.6
+                        noSpeechThreshold: isLenient ? 1.0 : 0.6,
+                        firstTokenLogProbThreshold: isFirstTokenFallback ? 0.0001 : nil
                     )
 
                     var timedOptions = options
