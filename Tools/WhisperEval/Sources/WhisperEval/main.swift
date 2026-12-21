@@ -86,6 +86,7 @@ struct ControlRunMetrics: Codable {
     let wordTimestamps: Bool
     let withoutTimestamps: Bool
     let audioLoadingMode: String
+    let chunkingStrategy: String
     let segmentCount: Int
     let acceptedSegmentCount: Int
     let rawWordMatchPercent: Double?
@@ -362,6 +363,7 @@ struct WhisperEval {
                 "forced_transcribe_fullfile",
                 "forced_translate_fullfile",
                 "auto_translate_fullfile",
+                "auto_translate_fullfile_vad",
                 "auto_translate_incremental"
             ]
             var allMetrics: [LanguageControlMetrics] = []
@@ -404,6 +406,7 @@ struct WhisperEval {
                     let isTranscribe = modeName.contains("transcribe")
                     let isAuto = modeName.hasPrefix("auto")
                     let isIncremental = modeName.hasSuffix("incremental")
+                    let useVAD = modeName.hasSuffix("fullfile_vad")
                     let usesNoTimestampTokens = modeName.hasSuffix("no_timestamp_tokens")
                     let usesWordTimestamps = true
                     let task: DecodingTask = isTranscribe ? .transcribe : .translate
@@ -423,6 +426,7 @@ struct WhisperEval {
                     )
                     options.withoutTimestamps = usesNoTimestampTokens
                     options.wordTimestamps = usesWordTimestamps
+                    options.chunkingStrategy = useVAD ? .vad : nil
 
                     let startedAt = Date()
                     let loadingMode: AudioInputOptions.AudioLoadingMode = isIncremental
@@ -477,6 +481,7 @@ struct WhisperEval {
                         wordTimestamps: usesWordTimestamps,
                         withoutTimestamps: usesNoTimestampTokens,
                         audioLoadingMode: isIncremental ? "incremental-30s" : "fullFile",
+                        chunkingStrategy: useVAD ? "vad" : "none",
                         segmentCount: segments.count,
                         acceptedSegmentCount: acceptedSegments.count,
                         rawWordMatchPercent: rawScore,
