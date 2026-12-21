@@ -87,6 +87,7 @@ struct ControlRunMetrics: Codable {
     let withoutTimestamps: Bool
     let audioLoadingMode: String
     let chunkingStrategy: String
+    let vadEnergyThreshold: Double?
     let segmentCount: Int
     let acceptedSegmentCount: Int
     let rawWordMatchPercent: Double?
@@ -364,7 +365,9 @@ struct WhisperEval {
                 "forced_translate_fullfile",
                 "auto_translate_fullfile",
                 "auto_translate_fullfile_vad",
-                "auto_translate_incremental"
+                "auto_translate_fullfile_vad_low005",
+                "auto_translate_incremental",
+                "auto_translate_incremental_low005"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -405,9 +408,14 @@ struct WhisperEval {
                 for modeName in modeNames {
                     let isTranscribe = modeName.contains("transcribe")
                     let isAuto = modeName.hasPrefix("auto")
-                    let isIncremental = modeName.hasSuffix("incremental")
-                    let useVAD = modeName.hasSuffix("fullfile_vad")
+                    let isIncremental = modeName.contains("incremental")
+                    let useVAD = modeName.contains("_vad")
+                    let usesLowVADThreshold = modeName.hasSuffix("_low005")
                     let usesNoTimestampTokens = modeName.hasSuffix("no_timestamp_tokens")
+                    let vadEnergyThreshold: Float? = usesLowVADThreshold ? 0.005 : nil
+                    whisper.voiceActivityDetector = vadEnergyThreshold.map {
+                        EnergyVAD(energyThreshold: $0)
+                    }
                     let usesWordTimestamps = true
                     let task: DecodingTask = isTranscribe ? .transcribe : .translate
                     let inputURL = extractedM4A
@@ -482,6 +490,7 @@ struct WhisperEval {
                         withoutTimestamps: usesNoTimestampTokens,
                         audioLoadingMode: isIncremental ? "incremental-30s" : "fullFile",
                         chunkingStrategy: useVAD ? "vad" : "none",
+                        vadEnergyThreshold: vadEnergyThreshold.map { Double($0) },
                         segmentCount: segments.count,
                         acceptedSegmentCount: acceptedSegments.count,
                         rawWordMatchPercent: rawScore,
