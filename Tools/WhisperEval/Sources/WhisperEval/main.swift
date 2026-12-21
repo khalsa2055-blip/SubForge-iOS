@@ -85,6 +85,7 @@ struct ControlRunMetrics: Codable {
     let referenceType: String
     let wordTimestamps: Bool
     let withoutTimestamps: Bool
+    let audioLoadingMode: String
     let segmentCount: Int
     let acceptedSegmentCount: Int
     let rawWordMatchPercent: Double?
@@ -358,10 +359,10 @@ struct WhisperEval {
                 from: Data(contentsOf: manifestURL)
             )
             let modeNames = [
-                "forced_transcribe_m4a_wordts_on",
-                "forced_translate_m4a_wordts_on",
-                "forced_translate_m4a_wordts_off",
-                "auto_translate_m4a_wordts_on"
+                "forced_transcribe_fullfile",
+                "forced_translate_fullfile",
+                "auto_translate_fullfile",
+                "auto_translate_incremental"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -402,8 +403,9 @@ struct WhisperEval {
                 for modeName in modeNames {
                     let isTranscribe = modeName.contains("transcribe")
                     let isAuto = modeName.hasPrefix("auto")
+                    let isIncremental = modeName.hasSuffix("incremental")
                     let usesNoTimestampTokens = modeName.hasSuffix("no_timestamp_tokens")
-                    let usesWordTimestamps = modeName.hasSuffix("wordts_on")
+                    let usesWordTimestamps = true
                     let task: DecodingTask = isTranscribe ? .transcribe : .translate
                     let inputURL = extractedM4A
                     whisper.textDecoder.logitsFilters = nil
@@ -423,9 +425,12 @@ struct WhisperEval {
                     options.wordTimestamps = usesWordTimestamps
 
                     let startedAt = Date()
+                    let loadingMode: AudioInputOptions.AudioLoadingMode = isIncremental
+                        ? .incremental(chunkDurationSeconds: 30, maxBufferedChunks: 4)
+                        : .fullFile
                     let results = try await whisper.transcribe(
                         audioPath: inputURL.path,
-                        audioInputOptions: AudioInputOptions(audioLoadingMode: .fullFile),
+                        audioInputOptions: AudioInputOptions(audioLoadingMode: loadingMode),
                         decodeOptions: options
                     )
                     let elapsed = Date().timeIntervalSince(startedAt)
@@ -471,6 +476,7 @@ struct WhisperEval {
                         referenceType: referenceType,
                         wordTimestamps: usesWordTimestamps,
                         withoutTimestamps: usesNoTimestampTokens,
+                        audioLoadingMode: isIncremental ? "incremental-30s" : "fullFile",
                         segmentCount: segments.count,
                         acceptedSegmentCount: acceptedSegments.count,
                         rawWordMatchPercent: rawScore,
