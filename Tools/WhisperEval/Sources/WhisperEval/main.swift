@@ -300,12 +300,12 @@ struct WhisperEval {
                     .appendingPathComponent(languageRange.audioFile)
                 guard FileManager.default.fileExists(atPath: clipURL.path) else {
                     throw NSError(domain: "WhisperEval", code: 10, userInfo: [
-                        NSLocalizedDescriptionKey: "Missing source audio clip: \\(languageRange.audioFile)"
+                        NSLocalizedDescriptionKey: "Missing source audio clip: \(languageRange.audioFile)"
                     ])
                 }
 
                 print("")
-                print("=== CONTROL CLIP: \\(languageRange.languageCode) (\\(languageRange.languageName)) ===")
+                print("=== CONTROL CLIP: \(languageRange.languageCode) (\(languageRange.languageName)) ===")
                 let detection = try await whisper.detectLanguage(audioPath: clipURL.path)
                 let probabilityMap = detection.langProbs.mapValues { Double($0) }
                 var runMetrics: [ControlRunMetrics] = []
@@ -339,9 +339,9 @@ struct WhisperEval {
                     let elapsed = Date().timeIntervalSince(startedAt)
                     let segments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
                     let acceptedSegments = segments.filter { segmentRejectionReason($0) == nil }
-                    let hypothesis = segments.map(\\.text).joined(separator: " ")
+                    let hypothesis = segments.map(\.text).joined(separator: " ")
                         .trimmingCharacters(in: .whitespacesAndNewlines)
-                    let filteredHypothesis = acceptedSegments.map(\\.text).joined(separator: " ")
+                    let filteredHypothesis = acceptedSegments.map(\.text).joined(separator: " ")
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     let referenceWords = normalizeTokens(languageRange.referenceEnglish)
                     let rawWords = normalizeTokens(hypothesis)
@@ -385,7 +385,7 @@ struct WhisperEval {
                     runMetrics.append(metric)
                     try hypothesis.write(
                         to: outputDirectory.appendingPathComponent(
-                            "\\(languageRange.languageCode)-\\(modeName)-hypothesis.txt"
+                            "\(languageRange.languageCode)-\(modeName)-hypothesis.txt"
                         ),
                         atomically: true,
                         encoding: .utf8
