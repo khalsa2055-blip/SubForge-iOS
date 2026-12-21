@@ -33,6 +33,20 @@ final class WhisperModelCacheTests: XCTestCase {
         )
     }
 
+
+    func testMatchesExactOfflineLargeV3Folder() {
+        let path = "/Applications/SubForge.app/Models/openai_whisper-large-v3-v20240930_626MB"
+        XCTAssertEqual(
+            WhisperModelCache.path(matching: path, variant: "large-v3-v20240930_626MB"),
+            path
+        )
+    }
+
+    func testMatchesExactMultilingualBaseFallbackFolder() {
+        let path = "/Applications/SubForge.app/Models/openai_whisper-base"
+        XCTAssertEqual(WhisperModelCache.path(matching: path, variant: "base"), path)
+    }
+
     func testRejectsNilOrEmptyPath() {
         XCTAssertNil(WhisperModelCache.path(matching: nil, variant: "medium"))
         XCTAssertNil(WhisperModelCache.path(matching: "  ", variant: "medium"))
