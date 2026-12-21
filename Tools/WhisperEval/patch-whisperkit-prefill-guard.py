@@ -30,5 +30,38 @@ if old not in source:
     )
 
 source = source.replace(old, new, 1)
+
+# Temporary trace: capture the first decoder positions around the forced prefix.
+sample_anchor = """            nextToken = sampledToken
+
+            Logging.debug("Predicted next tokenIndex:"""
+sample_trace = """            nextToken = sampledToken
+
+            if tokenIndex < 6 {
+                let promptTrace = currentTokens.prefix(8).map { String($0) }.joined(separator: ",")
+                print("[SUBFORGE_TRACE] sample index=\\(tokenIndex) promptCount=\\(initialPromptIndex) prefill=\\(isPrefill) lastPrefill=\\(isLastPrefillToken) firstToken=\\(isFirstToken) input=\\(decoderInputs.inputIds[0].intValue) predicted=\\(nextToken) end=\\(tokenizer.specialTokens.endToken) noSpeech=\\(noSpeechProb) logProb=\\(nextTokenLogProb) prompt=\\(promptTrace)")
+            }
+
+            Logging.debug("Predicted next tokenIndex:"""
+if sample_anchor in source:
+    source = source.replace(sample_anchor, sample_trace, 1)
+else:
+    raise SystemExit("Could not insert sample trace at expected TextDecoder anchor.")
+
+completion_anchor = """                isFirstTokenLogProbTooLow
+
+            // Found the next token, store it"""
+completion_trace = """                isFirstTokenLogProbTooLow
+
+            if tokenIndex < 6 {
+                print("[SUBFORGE_TRACE] decision index=\\(tokenIndex) completed=\\(sampleResult.completed) segmentCompleted=\\(isSegmentCompleted) firstTokenTooLow=\\(isFirstTokenLogProbTooLow) prefill=\\(isPrefill) currentCount=\\(currentTokens.count)")
+            }
+
+            // Found the next token, store it"""
+if completion_anchor in source:
+    source = source.replace(completion_anchor, completion_trace, 1)
+else:
+    raise SystemExit("Could not insert completion trace at expected TextDecoder anchor.")
+
 path.write_text(source, encoding="utf-8")
-print(f"Applied forced-prefix EOT guard to {path}")
+print(f"Applied forced-prefix EOT guard and decoder trace to {path}")
