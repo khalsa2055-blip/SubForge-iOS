@@ -363,10 +363,10 @@ struct WhisperEval {
                 from: Data(contentsOf: manifestURL)
             )
             let modeNames = [
-                "auto_translate_with_timestamps_fallback5",
-                "auto_translate_with_timestamps_fallback1",
-                "auto_translate_without_timestamps_fallback5",
-                "auto_translate_without_timestamps_fallback1"
+                "auto_translate_with_timestamps_wordts_on_fallback5",
+                "auto_translate_with_timestamps_wordts_on_fallback1",
+                "auto_translate_without_timestamps_wordts_on_fallback5",
+                "auto_translate_without_timestamps_wordts_off_fallback5"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -408,7 +408,7 @@ struct WhisperEval {
                     let isTranscribe = false
                     let isAuto = true
                     let usesNoTimestampTokens = modeName.contains("without_timestamps")
-                    let usesWordTimestamps = !usesNoTimestampTokens
+                    let usesWordTimestamps = modeName.contains("wordts_on")
                     let fallbackCount = modeName.hasSuffix("fallback1") ? 1 : 5
                     let task: DecodingTask = isTranscribe ? .transcribe : .translate
                     let inputURL = extractedM4A
