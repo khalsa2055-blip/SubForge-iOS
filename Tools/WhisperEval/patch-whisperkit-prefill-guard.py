@@ -11,6 +11,8 @@ if len(matches) != 1:
     )
 
 path = matches[0]
+# SwiftPM checks out package sources read-only; make only this diagnostic file writable.
+path.chmod(path.stat().st_mode | 0o200)
 source = path.read_text(encoding="utf-8")
 old = """let isSegmentCompleted =
                 (sampleResult.completed && !isPrefill) ||"""
