@@ -762,6 +762,7 @@ struct WhisperEval {
                     averageLogProbability: Double(segment.avgLogprob),
                     compressionRatio: Double(segment.compressionRatio),
                     text: segment.text,
+                    temperature: Double(segment.temperature),
                     accepted: reason == nil,
                     rejectionReason: reason
                 )
