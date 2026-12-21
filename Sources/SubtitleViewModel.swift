@@ -146,59 +146,65 @@ final class SubtitleViewModel: ObservableObject {
                 defer { try? FileManager.default.removeItem(at: audioURL) }
                 try Task.checkCancellation()
 
-                status = "Loading speech model (first use may download it)…"
+                status = "Preparing offline speech model…"
                 progress = 0.08
 
                 let modelDirectory = try modelStorageDirectory()
                 let cachedModelPath = UserDefaults.standard.string(forKey: "SubForge.cachedWhisperModelPath")
-                let cachedMediumPath = WhisperModelCache.path(matching: cachedModelPath, variant: "medium")
-                // Let Core ML choose among the CPU, GPU, and Neural Engine.
+                let primaryModelFolder = offlineModelDirectory(
+                    variant: "large-v3-v20240930_626MB",
+                    cachedModelPath: cachedModelPath
+                )
+                let fallbackModelFolder = offlineModelDirectory(
+                    variant: "base",
+                    cachedModelPath: cachedModelPath
+                )
+                guard let primaryModelFolder else {
+                    throw NSError(
+                        domain: "SubForge",
+                        code: 10,
+                        userInfo: [NSLocalizedDescriptionKey: "The bundled offline speech model is missing. Reinstall the offline model-bundled IPA."]
+                    )
+                }
+
+                // Prefer the 4-bit multilingual large-v3 model that Argmax lists for
+                // supported iOS devices. Keep multilingual base as a fully local fallback
+                // for older or memory-constrained devices. Do not contact the model hub.
                 let computeOptions = ModelComputeOptions(
                     melCompute: .all,
                     audioEncoderCompute: .all,
                     textDecoderCompute: .all
                 )
                 let whisper: WhisperKit
-
                 do {
-                    if let cachedMediumPath,
-                       FileManager.default.fileExists(atPath: cachedMediumPath) {
-                        whisper = try await WhisperKit(
-                            downloadBase: modelDirectory,
-                            modelFolder: cachedMediumPath,
-                            tokenizerFolder: modelDirectory,
-                            computeOptions: computeOptions,
-                            download: false
-                        )
-                    } else {
-                        // The multilingual medium model performed substantially better
-                        // on matched French and Arabic human-speech tests.
-                        whisper = try await WhisperKit(
-                            model: "medium",
-                            downloadBase: modelDirectory,
-                            tokenizerFolder: modelDirectory,
-                            computeOptions: computeOptions
-                        )
-                    }
+                    whisper = try await WhisperKit(
+                        downloadBase: modelDirectory,
+                        modelFolder: primaryModelFolder.path,
+                        tokenizerFolder: primaryModelFolder,
+                        computeOptions: computeOptions,
+                        download: false
+                    )
                 } catch {
                     if Task.isCancelled {
                         throw CancellationError()
                     }
-                    // Some devices may not have enough resources for medium.
-                    // Keep a multilingual small-model fallback rather than failing the task.
-                    status = "Medium model unavailable; loading small backup…"
+                    guard let fallbackModelFolder else {
+                        throw error
+                    }
+                    status = "Using compact offline model on this device…"
                     whisper = try await WhisperKit(
-                        model: "small",
                         downloadBase: modelDirectory,
-                        tokenizerFolder: modelDirectory,
-                        computeOptions: computeOptions
+                        modelFolder: fallbackModelFolder.path,
+                        tokenizerFolder: fallbackModelFolder,
+                        computeOptions: computeOptions,
+                        download: false
                     )
                 }
                 try Task.checkCancellation()
 
-                // A lower energy threshold preserves quieter speech boundaries on medium.
-                // Keep small's existing VAD behavior unchanged when it is used as fallback.
-                let usesMediumModel = whisper.modelVariant == .medium
+                // Preserve quieter speech boundaries without applying a second,
+                // aggressive no-speech cutoff to valid low-volume speech.
+                let usesLargeModel = whisper.modelVariant == .largev3
                 if usesMediumModel {
                     whisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
                 }
@@ -215,7 +221,7 @@ final class SubtitleViewModel: ObservableObject {
                     logProbThreshold: -1.0,
                     noSpeechThreshold: 0.6
                 )
-                if usesMediumModel {
+                if usesLargeModel {
                     options.chunkingStrategy = .vad
                 }
                 let audioAsset = AVURLAsset(url: audioURL)
@@ -381,6 +387,21 @@ final class SubtitleViewModel: ObservableObject {
                 status = "Processing failed."
             }
         }
+    }
+
+    private func offlineModelDirectory(variant: String, cachedModelPath: String?) -> URL? {
+        let bundled = Bundle.main.bundleURL
+            .appendingPathComponent("Models", isDirectory: true)
+            .appendingPathComponent("openai_whisper-" + variant, isDirectory: true)
+        if FileManager.default.fileExists(atPath: bundled.path) {
+            return bundled
+        }
+
+        guard let cachedPath = WhisperModelCache.path(matching: cachedModelPath, variant: variant) else {
+            return nil
+        }
+        let cached = URL(fileURLWithPath: cachedPath, isDirectory: true)
+        return FileManager.default.fileExists(atPath: cached.path) ? cached : nil
     }
 
     private func modelStorageDirectory() throws -> URL {
