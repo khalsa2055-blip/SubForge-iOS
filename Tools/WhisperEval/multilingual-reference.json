@@ -1,0 +1,23 @@
+[
+  {
+    "code": "en",
+    "name": "English",
+    "voicePrefix": "en",
+    "sourceText": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long each journey takes. Staff listen to travelers who need ramps, clear schedules, and safe spaces. When a street closes for construction, buses follow a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with residents' feedback.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long each journey takes. Staff listen to travelers who need ramps, clear schedules, and safe spaces. When a street closes for construction, buses follow a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with residents' feedback."
+  },
+  {
+    "code": "fr",
+    "name": "French",
+    "voicePrefix": "fr",
+    "sourceText": "Les transports publics relient les quartiers aux écoles, aux hôpitaux et aux lieux de travail. Avant de modifier un itinéraire, la ville étudie combien de personnes utilisent chaque arrêt et combien de temps dure chaque trajet. Le personnel écoute les voyageurs qui ont besoin de rampes, d’horaires clairs et d’espaces sûrs. Lorsqu’une rue ferme pour des travaux, les bus suivent un itinéraire temporaire. L’équipe informe les voyageurs des changements et vérifie si les nouveaux arrêts sont faciles à trouver. Une bonne planification associe des données fiables aux avis des habitants.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long each journey takes. Staff listen to travelers who need ramps, clear schedules, and safe spaces. When a street closes for construction, buses follow a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with residents' feedback."
+  },
+  {
+    "code": "ar",
+    "name": "Arabic",
+    "voicePrefix": "ar",
+    "sourceText": "يربط النقل العام الأحياء بالمدارس والمستشفيات وأماكن العمل. قبل تغيير أي مسار، تدرس المدينة عدد الأشخاص الذين يستخدمون كل موقف والوقت الذي تستغرقه الرحلة. ويستمع الموظفون إلى الركاب الذين يحتاجون إلى منحدرات وجداول واضحة وأماكن آمنة. وعند إغلاق شارع بسبب أعمال البناء، تسلك الحافلات مسارًا مؤقتًا. ويُبلغ الفريق المسافرين بالتغييرات ويتأكد من سهولة العثور على المواقف الجديدة. يجمع التخطيط الجيد بين البيانات الموثوقة وآراء السكان.",
+    "englishReference": "Public transport connects neighborhoods with schools, hospitals, and workplaces. Before changing a route, the city studies how many people use each stop and how long the journey takes. Staff listen to passengers who need ramps, clear schedules, and safe places. When a street closes for construction, buses take a temporary route. The team informs travelers about the changes and checks whether the new stops are easy to find. Good planning combines reliable data with residents' opinions."
+  }
+]

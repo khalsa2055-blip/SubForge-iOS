@@ -1,0 +1,69 @@
+name: SubForge Source Recognition and Translation Controls
+
+on:
+  push:
+    branches: [diagnostic/source-vs-translation-controls]
+    paths:
+      - 'Tools/WhisperEval/Sources/WhisperEval/main.swift'
+      - 'Tools/WhisperEval/generate_multilingual_test.py'
+      - 'Tools/WhisperEval/multilingual-reference.json'
+      - '.github/workflows/subforge-source-controls.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          python3 --version
+
+      - name: Install FFmpeg
+        run: brew install ffmpeg
+
+      - name: Cache production small model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-small
+          key: whisperkit-small-v1.2-macos15
+
+      - name: Generate English, French and Arabic matched speech clips
+        env:
+          WHISPER_EVAL_LANGUAGES: en,fr,ar
+        run: python3 Tools/WhisperEval/generate_multilingual_test.py output
+
+      - name: Run source recognition, translation and timestamp controls
+        working-directory: Tools/WhisperEval
+        run: |
+          swift run -c release WhisperEval \
+            ../../output/Whisper-Multilingual-Test.mp4 \
+            ../../output/multilingual-reference-english.txt \
+            ../../output/evaluation \
+            multilingual-controls \
+            small \
+            ../../output/language-ranges.json
+
+      - name: Upload source and translation control report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-source-translation-wordtime-controls
+          path: |
+            output/Whisper-Multilingual-Test.mp4
+            output/video-*.mp4
+            output/source-*.wav
+            output/app-compatible-*.m4a
+            output/multilingual-test-details.txt
+            output/multilingual-reference-english.txt
+            output/language-ranges.json
+            output/evaluation/**
+          if-no-files-found: warn
+          retention-days: 30
