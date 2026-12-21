@@ -48,6 +48,7 @@ struct SegmentDiagnostic: Codable {
 struct LanguageReferenceRange: Codable {
     let languageCode: String
     let languageName: String
+    let sampleID: String?
     let audioFile: String
     let videoFile: String?
     let startSeconds: Double
@@ -96,6 +97,7 @@ struct ControlRunMetrics: Codable {
 struct LanguageControlMetrics: Codable {
     let languageCode: String
     let languageName: String
+    let sampleID: String?
     let directDetectedLanguage: String
     let directLanguageProbabilities: [String: Double]
     let runs: [ControlRunMetrics]
@@ -357,13 +359,9 @@ struct WhisperEval {
             )
             let modeNames = [
                 "forced_transcribe_m4a_wordts_on",
-                "forced_transcribe_m4a_wordts_off",
-                "forced_transcribe_m4a_no_timestamp_tokens",
                 "forced_translate_m4a_wordts_on",
                 "forced_translate_m4a_wordts_off",
-                "forced_translate_m4a_no_timestamp_tokens",
-                "auto_translate_m4a_wordts_on",
-                "auto_translate_m4a_wordts_off"
+                "auto_translate_m4a_wordts_on"
             ]
             var allMetrics: [LanguageControlMetrics] = []
 
@@ -387,14 +385,15 @@ struct WhisperEval {
                     ])
                 }
 
+                let sampleKey = languageRange.sampleID ?? languageRange.languageCode
                 let extractedM4A = try await extractAppCompatibleAudio(
                     from: clipVideoURL,
                     into: outputDirectory,
-                    filename: "app-compatible-\(languageRange.languageCode).m4a"
+                    filename: "app-compatible-\(languageRange.languageCode)-\(sampleKey).m4a"
                 )
 
                 print("")
-                print("=== INPUT PATH CLIP: \(languageRange.languageCode) (\(languageRange.languageName)) ===")
+                print("=== HUMAN CLIP: \(languageRange.languageCode) sample \(sampleKey) (\(languageRange.languageName)) ===")
                 print("WAV: \(clipURL.lastPathComponent) | AVFoundation M4A: \(extractedM4A.lastPathComponent)")
                 let detection = try await whisper.detectLanguage(audioPath: clipURL.path)
                 let probabilityMap = detection.langProbs.mapValues { Double($0) }
@@ -483,7 +482,7 @@ struct WhisperEval {
                     runMetrics.append(metric)
                     try hypothesis.write(
                         to: outputDirectory.appendingPathComponent(
-                            "\(languageRange.languageCode)-\(modeName)-hypothesis.txt"
+                            "\(languageRange.languageCode)-\(sampleKey)-\(modeName)-hypothesis.txt"
                         ),
                         atomically: true,
                         encoding: .utf8
@@ -513,6 +512,7 @@ struct WhisperEval {
                 allMetrics.append(LanguageControlMetrics(
                     languageCode: languageRange.languageCode,
                     languageName: languageRange.languageName,
+                    sampleID: languageRange.sampleID,
                     directDetectedLanguage: detection.language,
                     directLanguageProbabilities: probabilityMap,
                     runs: runMetrics
