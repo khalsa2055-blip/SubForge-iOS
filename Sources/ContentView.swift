@@ -184,7 +184,7 @@ struct ContentView: View {
                 }
 
                 Spacer()
-                Text("First use downloads the speech model. After that, transcription works offline.")
+                Text("The speech models are included in this build. Processing stays on your iPhone and works without an internet connection.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)

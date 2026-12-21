@@ -67,6 +67,15 @@ final class SRTFormatterTests: XCTestCase {
     func testWhitespaceIsNormalized() {
         XCTAssertEqual(SRTFormatter.cleanText("  Hello   there. \n"), "Hello there.")
     }
+    func testMultilingualSubtitleTextPreservesUnicodeScriptsAndAccents() {
+        let text = "مرحبًا بك. Bonjour, déjà vu. こんにちは。 नमस्ते।"
+        let output = SRTFormatter.make(entries: [
+            SubtitleCue(start: 0, end: 3, text: text)
+        ])
+
+        XCTAssertEqual(SRTFormatter.cleanText(text), text)
+        XCTAssertTrue(output.contains(text))
+    }
 
     func testNormalizationSortsClampsAndPreventsOverlap() {
         let cues = [
