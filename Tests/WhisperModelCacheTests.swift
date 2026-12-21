@@ -1,6 +1,31 @@
 import XCTest
 
 final class WhisperModelCacheTests: XCTestCase {
+    func testPrefersQuantizedLargeV3WhenTheDeviceSupportsIt() {
+        let modelID = "openai_whisper-large-v3-v20240930_626MB"
+        XCTAssertEqual(
+            WhisperModelCache.preferredVariant(
+                supportedModels: ["openai_whisper-base", modelID],
+                preferredModelID: modelID,
+                preferredVariant: "large-v3-v20240930_626MB",
+                fallbackVariant: "base"
+            ),
+            "large-v3-v20240930_626MB"
+        )
+    }
+
+    func testUsesBaseOnDevicesThatDoNotSupportQuantizedLargeV3() {
+        XCTAssertEqual(
+            WhisperModelCache.preferredVariant(
+                supportedModels: ["openai_whisper-tiny", "openai_whisper-base", "openai_whisper-small"],
+                preferredModelID: "openai_whisper-large-v3-v20240930_626MB",
+                preferredVariant: "large-v3-v20240930_626MB",
+                fallbackVariant: "base"
+            ),
+            "base"
+        )
+    }
+
     func testMatchesExactMultilingualMediumFolder() {
         let path = "/Library/Caches/whisperkit/openai_whisper-medium"
         XCTAssertEqual(WhisperModelCache.path(matching: path, variant: "medium"), path)
