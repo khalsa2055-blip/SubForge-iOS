@@ -50,14 +50,14 @@ jobs:
 
           if [[ ! -d "$LARGE_MODEL/AudioEncoder.mlmodelc" ]]; then
             hf download argmaxinc/whisperkit-coreml \
-              openai_whisper-large-v3-v20240930_626MB \
+              openai_whisper-large-v3-v20240930_626MB/ \
               --revision b58713ce1a440dbe3a4d8478becf921930c140e9 \
               --local-dir build/offline-models
           fi
 
           if [[ ! -d "$BASE_MODEL/AudioEncoder.mlmodelc" ]]; then
             hf download argmaxinc/whisperkit-coreml \
-              openai_whisper-base \
+              openai_whisper-base/ \
               --local-dir build/offline-models
           fi
 
