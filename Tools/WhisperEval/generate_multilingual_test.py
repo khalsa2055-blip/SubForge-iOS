@@ -104,10 +104,10 @@ concat_file = OUTPUT / "multilingual-concat.txt"
 with concat_file.open("w", encoding="utf-8") as handle:
     for index, wav_path in enumerate(concat_entries):
         escaped = str(wav_path.resolve()).replace("'", "'\\''")
-        handle.write(f"file '{escaped}'\\n")
+        handle.write(f"file '{escaped}'\n")
         if index < len(concat_entries) - 1:
             escaped_silence = str(silence.resolve()).replace("'", "'\\''")
-            handle.write(f"file '{escaped_silence}'\\n")
+            handle.write(f"file '{escaped_silence}'\n")
 
 combined = OUTPUT / "multilingual-combined.wav"
 subprocess.run([
@@ -117,7 +117,7 @@ subprocess.run([
 ], check=True)
 
 reference_file = OUTPUT / "multilingual-reference-english.txt"
-reference_file.write_text("\\n\\n".join(reference_blocks) + "\\n", encoding="utf-8")
+reference_file.write_text("\n\n".join(reference_blocks) + "\n", encoding="utf-8")
 ranges_file = OUTPUT / "language-ranges.json"
 ranges_file.write_text(json.dumps(ranges, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -142,7 +142,7 @@ details = [
     "SKIPPED:",
     *(skipped or ["None"]),
 ]
-(OUTPUT / "multilingual-test-details.txt").write_text("\\n".join(details) + "\\n", encoding="utf-8")
-print("\\n".join(details))
+(OUTPUT / "multilingual-test-details.txt").write_text("\n".join(details) + "\n", encoding="utf-8")
+print("\n".join(details))
 print(f"MANIFEST: {ranges_file}")
 print(f"VIDEO: {video}")
