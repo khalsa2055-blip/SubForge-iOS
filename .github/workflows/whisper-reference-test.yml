@@ -11,6 +11,10 @@ on:
       - '.github/workflows/whisper-reference-test.yml'
   workflow_dispatch:
 
+concurrency:
+  group: subforge-multilingual-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
