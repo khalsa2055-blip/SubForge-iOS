@@ -6,6 +6,8 @@ The same multilingual translation task, language detection, word timestamps, and
 
 The report includes overall WER and a separate English-translation WER for every source language. It also checks that subtitle coverage reaches at least 90% of the full 30-minute audio, so a truncated tail cannot appear as a successful benchmark.
 
+The full 30-minute benchmark runs when the app source, evaluator, or this workflow changes on the candidate branch. The quick Spanish smoke workflow checks the source-language translate path first and shares the cached non-Turbo model weights.
+
 The voices are synthetic and somewhat robotic. Translation choices can differ while preserving meaning, so WER is a deterministic engineering comparison rather than a universal real-world accuracy score. A physical iPhone test with natural speakers, accents, overlapping speech, quiet audio, no internet, and long videos is still required.
 
 To run locally on macOS with the dependencies installed:

@@ -1,8 +1,14 @@
 name: Whisper 30-Minute Multilingual Accuracy Benchmark
 
-# This is an intentionally manual long-running benchmark. Use the translation
-# smoke workflow for quick source-language regression checks on code changes.
+# Run the full long-audio benchmark when the shipped model or evaluator changes.
+# The focused Spanish smoke test remains the faster translation regression check.
 on:
+  push:
+    branches: [candidate/medium-model-accuracy]
+    paths:
+      - 'Sources/**'
+      - 'Tools/WhisperEval/**'
+      - '.github/workflows/whisper-reference-test.yml'
   workflow_dispatch:
 
 permissions:
@@ -27,7 +33,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
-          key: subforge-whisperkit-large-v3-947mb-macos15-v2
+          key: subforge-whisperkit-large-v3-947mb-macos15-v1
 
       - name: Generate exact 30-minute multilingual video and ground truth
         run: |
