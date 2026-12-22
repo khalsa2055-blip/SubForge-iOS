@@ -231,9 +231,9 @@ def main() -> None:
         )
 
     if args.quick:
-        quick_reference = first_sentences(ENGLISH_REFERENCE, 2)
+        quick_reference = first_sentences(ENGLISH_REFERENCE, 5)
         for item in selected:
-            item["source"] = first_sentences(item["source"], 2)
+            item["source"] = first_sentences(item["source"], 5)
             item["english_reference"] = quick_reference
 
     silence = args.output / "silence.wav"
@@ -286,9 +286,11 @@ def main() -> None:
             ]
             # Remove only leading/trailing synthetic silence so subtitle coverage is
             # measured against spoken audio rather than TTS encoder padding.
+            # Trim only the initial encoder padding. A positive stop_periods value
+            # stops the whole clip at the first natural pause inside speech.
+            # The app preserves intra-sentence pauses, so keep them in the fixture too.
             filters.append(
-                "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-50dB:"
-                "stop_periods=1:stop_duration=0.10:stop_threshold=-50dB"
+                "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-50dB"
             )
             command.extend(["-af", ",".join(filters)])
             command.extend([
