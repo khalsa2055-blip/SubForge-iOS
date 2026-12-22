@@ -219,6 +219,7 @@ struct WhisperEval {
             tokenizerFolder: cache,
             computeOptions: computeOptions
         )
+        try await whisper.loadModels()
 
         guard let tokenizer = whisper.tokenizer else {
             throw NSError(domain: "WhisperEval", code: 8, userInfo: [
@@ -233,9 +234,12 @@ struct WhisperEval {
         print("TOKEN_SPANISH_ID: \(sourceLanguageTokenID.map(String.init) ?? "missing")")
         print("SPECIAL_TRANSLATE_ID: \(tokenizer.specialTokens.translateToken)")
         print("SPECIAL_TRANSCRIBE_ID: \(tokenizer.specialTokens.transcribeToken)")
-        guard let translateTokenID, let transcribeTokenID,
-              translateTokenID != transcribeTokenID,
-              translateTokenID == tokenizer.specialTokens.translateToken else {
+        guard let translateTokenID, let transcribeTokenID, let sourceLanguageTokenID,
+              translateTokenID == 50359,
+              transcribeTokenID == 50360,
+              sourceLanguageTokenID == 50262,
+              translateTokenID == tokenizer.specialTokens.translateToken,
+              transcribeTokenID == tokenizer.specialTokens.transcribeToken else {
             throw NSError(domain: "WhisperEval", code: 9, userInfo: [
                 NSLocalizedDescriptionKey: "The model tokenizer is missing or mis-mapping the <|translate|> special token; WhisperKit may fall back to transcription."
             ])
@@ -301,6 +305,17 @@ struct WhisperEval {
                 noSpeechThreshold: 0.6
             )
             options.wordTimestamps = true
+
+            // Reproduce the same decoder prefill WhisperKit will use for this mode.
+            let promptInputs = try whisper.textDecoder.prepareDecoderInputs(
+                withPrompt: [tokenizer.specialTokens.startOfTranscriptToken]
+            )
+            let prefilledInputs = try await whisper.textDecoder.prefillDecoderInputs(
+                promptInputs,
+                withOptions: options
+            )
+            print("PREFILL_PROMPT_IDS: \(prefilledInputs.initialPrompt)")
+            print("PREFILL_PROMPT_TOKENS: \(prefilledInputs.initialPrompt.map { tokenizer.convertIdToToken($0) ?? "unknown" })")
 
             let inputOptions = AudioInputOptions(
                 audioLoadingMode: mode.incremental

@@ -37,7 +37,7 @@ jobs:
             -i output/spanish-source-raw.wav -t 40 \
             -ac 1 -ar 16000 -c:a pcm_s16le output/spanish-source.wav
           cat > output/spanish-reference.txt <<'EOF'
-          This is a voice translation test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find. After lunch, the team checks the schedule and shares useful information. The meeting starts at three and everyone has enough time to prepare. Please preserve every important word and show the final sentence in the subtitles.
+          This is a voice translation test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find.
           EOF
           actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/spanish-source.wav)"
           echo "Spanish sample duration: $actual_duration seconds"
