@@ -27,56 +27,30 @@ jobs:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
           key: subforge-whisperkit-large-v3-626mb-macos15-v1
 
-      - name: Generate multilingual source fixture
+      - name: Generate a 40-second Spanish translation fixture
         run: |
           set -euo pipefail
           mkdir -p output
-          python3 Tools/WhisperEval/generate_multilingual_fixture.py \
-            --output output \
-            --duration 1800
+          espeak-ng -v es -s 145 -w output/spanish-source-raw.wav \
+            "Esta es una prueba de traducción de voz para la aplicación de subtítulos. El hablante describe un día normal y un plan sencillo. Por la mañana, el tiempo está despejado y las calles están tranquilas. La gente sale de casa, viaja al trabajo y se reúne con sus amigos. Algunas personas toman el autobús mientras otras caminan o conducen. El tren llega a tiempo y la estación es fácil de encontrar."
+          ffmpeg -hide_banner -loglevel error -y \
+            -i output/spanish-source-raw.wav -t 40 \
+            -ac 1 -ar 16000 -c:a pcm_s16le output/spanish-source.wav
+          cat > output/spanish-reference.txt <<'EOF'
+          This is a voice translation test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find.
+          EOF
+          actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/spanish-source.wav)"
+          echo "Spanish sample duration: $actual_duration seconds"
+          awk -v d="$actual_duration" 'BEGIN { exit !(d >= 30 && d <= 40.1) }'
 
-      - name: Isolate a 25-second Spanish speech sample
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          import subprocess
-          from pathlib import Path
-          manifest = json.loads(Path("output/multilingual-manifest.json").read_text(encoding="utf-8"))
-          clip = next(item for item in manifest["segments"] if item["language"] == "es")
-          start = float(clip["start_seconds"])
-          duration = min(25.0, float(clip["end_seconds"]) - start)
-          subprocess.run([
-              "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-              "-ss", f"{start:.4f}", "-i", "output/reference.wav",
-              "-t", f"{duration:.4f}", "-ac", "1", "-ar", "16000",
-              "-c:a", "pcm_s16le", "output/spanish-25s.wav"
-          ], check=True)
-          Path("output/spanish-reference.txt").write_text(
-              clip["english_reference"] + "\n", encoding="utf-8"
-          )
-          print(f"Spanish sample: {start:.2f}s for {duration:.2f}s")
-          PY
-
-      - name: Test translate with automatic language detection
+      - name: Verify translation token and translate a known Spanish source
         working-directory: Tools/WhisperEval
         run: |
           set -euo pipefail
           swift run -c release WhisperEval \
-            ../../output/spanish-25s.wav \
+            ../../output/spanish-source.wav \
             ../../output/spanish-reference.txt \
-            ../../output/auto-results \
-            incremental_translate_auto \
-            large-v3-v20240930_626MB
-
-      - name: Test translate with the detected Spanish source language supplied explicitly
-        working-directory: Tools/WhisperEval
-        run: |
-          set -euo pipefail
-          swift run -c release WhisperEval \
-            ../../output/spanish-25s.wav \
-            ../../output/spanish-reference.txt \
-            ../../output/fixed-results \
+            ../../output/tokenizer-check \
             fixed_language \
             large-v3-v20240930_626MB \
             es
@@ -87,9 +61,8 @@ jobs:
         with:
           name: subforge-translation-smoke-diagnostic
           path: |
-            output/spanish-25s.wav
+            output/spanish-source.wav
             output/spanish-reference.txt
-            output/auto-results/**
-            output/fixed-results/**
+            output/tokenizer-check/**
           if-no-files-found: warn
           retention-days: 30

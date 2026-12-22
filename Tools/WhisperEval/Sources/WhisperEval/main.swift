@@ -220,6 +220,27 @@ struct WhisperEval {
             computeOptions: computeOptions
         )
 
+        guard let tokenizer = whisper.tokenizer else {
+            throw NSError(domain: "WhisperEval", code: 8, userInfo: [
+                NSLocalizedDescriptionKey: "WhisperKit did not load its tokenizer."
+            ])
+        }
+        let translateTokenID = tokenizer.convertTokenToId("<|translate|>")
+        let transcribeTokenID = tokenizer.convertTokenToId("<|transcribe|>")
+        let sourceLanguageTokenID = tokenizer.convertTokenToId("<|es|>")
+        print("TOKEN_TRANSLATE_ID: \(translateTokenID.map(String.init) ?? "missing")")
+        print("TOKEN_TRANSCRIBE_ID: \(transcribeTokenID.map(String.init) ?? "missing")")
+        print("TOKEN_SPANISH_ID: \(sourceLanguageTokenID.map(String.init) ?? "missing")")
+        print("SPECIAL_TRANSLATE_ID: \(tokenizer.specialTokens.translateToken)")
+        print("SPECIAL_TRANSCRIBE_ID: \(tokenizer.specialTokens.transcribeToken)")
+        guard let translateTokenID, let transcribeTokenID,
+              translateTokenID != transcribeTokenID,
+              translateTokenID == tokenizer.specialTokens.translateToken else {
+            throw NSError(domain: "WhisperEval", code: 9, userInfo: [
+                NSLocalizedDescriptionKey: "The model tokenizer is missing or mis-mapping the <|translate|> special token; WhisperKit may fall back to transcription."
+            ])
+        }
+
         let modes = [
             TestMode(name: "incremental_translate_auto", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: 30, maxBufferedChunks: 4),
             TestMode(name: "incremental_translate_auto_60s", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: 60, maxBufferedChunks: 2),
