@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          espeak-ng -v es -s 145 -w output/spanish-source-raw.wav \
+          espeak-ng -v es -s 120 -w output/spanish-source-raw.wav \
             "Esta es una prueba de traducción de voz para la aplicación de subtítulos. El hablante describe un día normal y un plan sencillo. Por la mañana, el tiempo está despejado y las calles están tranquilas. La gente sale de casa, viaja al trabajo y se reúne con sus amigos. Algunas personas toman el autobús mientras otras caminan o conducen. El tren llega a tiempo y la estación es fácil de encontrar."
           ffmpeg -hide_banner -loglevel error -y \
             -i output/spanish-source-raw.wav -t 40 \
