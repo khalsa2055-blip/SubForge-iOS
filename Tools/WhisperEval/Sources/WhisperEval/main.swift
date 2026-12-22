@@ -185,6 +185,7 @@ struct MultilingualFixtureManifest: Decodable {
 }
 
 struct LanguageSmokeMetric: Codable {
+    let mode: String
     let sourceLanguage: String
     let languageName: String
     let detectedLanguages: [String]
@@ -222,13 +223,34 @@ struct MultilingualSmokeReport: Codable {
     let model: String
     let task: String
     let languageCount: Int
+    let evaluationPasses: Int
     let totalAudioDurationSeconds: Double
     let totalModelLoadSeconds: Double
+    let autoTranscriptionSeconds: Double
+    let pinnedTranscriptionSeconds: Double
     let totalTranscriptionSeconds: Double
     let totalProcessingSeconds: Double
     let aggregateRealTimeFactor: Double
     let overall: MultilingualOverallMetric
+    let pinnedOverall: MultilingualOverallMetric
     let languages: [LanguageSmokeMetric]
+}
+
+func overallMetric(for rows: [LanguageSmokeMetric]) -> MultilingualOverallMetric {
+    let referenceWords = rows.reduce(0) { $0 + $1.referenceWords }
+    let substitutions = rows.reduce(0) { $0 + $1.substitutions }
+    let deletions = rows.reduce(0) { $0 + $1.deletions }
+    let insertions = rows.reduce(0) { $0 + $1.insertions }
+    let errors = substitutions + deletions + insertions
+    let wordErrorRate = 100.0 * Double(errors) / Double(max(1, referenceWords))
+    return MultilingualOverallMetric(
+        referenceWords: referenceWords,
+        substitutions: substitutions,
+        deletions: deletions,
+        insertions: insertions,
+        wordErrorRatePercent: wordErrorRate,
+        wordMatchPercent: max(0.0, 100.0 - wordErrorRate)
+    )
 }
 
 func runMultilingualAuto(
@@ -247,13 +269,10 @@ func runMultilingualAuto(
     }
 
     var languageMetrics: [LanguageSmokeMetric] = []
-    var totalReferenceWords = 0
-    var totalSubstitutions = 0
-    var totalDeletions = 0
-    var totalInsertions = 0
     var totalAudioDuration = 0.0
     var totalModelLoad = 0.0
-    var totalTranscription = 0.0
+    var autoTranscription = 0.0
+    var pinnedTranscription = 0.0
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
@@ -268,8 +287,8 @@ func runMultilingualAuto(
     diagnostic("MODEL CACHE EXISTS: \(FileManager.default.fileExists(atPath: modelCacheDirectory.path))")
 
     for clip in manifest.segments {
-        // Match the app's one-video-per-engine lifecycle and prevent timing state
-        // from one unrelated file from leaking into the next diagnostic sample.
+        // Keep one loaded engine for the two A/B passes on this clip, then release it
+        // before moving to the next independent source language.
         diagnostic("MODEL INIT START: \(clip.language)")
         let modelLoadStartedAt = Date()
         let clipWhisper = try await WhisperKit(
@@ -283,6 +302,7 @@ func runMultilingualAuto(
         try await clipWhisper.loadModels()
         diagnostic("MODEL LOAD COMPLETE: \(clip.language)")
         let modelLoadSeconds = Date().timeIntervalSince(modelLoadStartedAt)
+        totalModelLoad += modelLoadSeconds
 
         let usesLargeModel = clipWhisper.modelVariant == .largev3
         if usesLargeModel {
@@ -303,161 +323,166 @@ func runMultilingualAuto(
                 NSLocalizedDescriptionKey: "Invalid audio duration for \(clip.language)."
             ])
         }
-
-        var options = DecodingOptions(
-            task: .translate,
-            language: nil,
-            temperatureFallbackCount: 5,
-            detectLanguage: true,
-            skipSpecialTokens: true,
-            suppressBlank: true,
-            compressionRatioThreshold: 2.4,
-            logProbThreshold: -1.0,
-            noSpeechThreshold: 0.6
-        )
-        options.wordTimestamps = true
-        if usesLargeModel {
-            options.chunkingStrategy = .vad
-        }
-
-        diagnostic("TRANSCRIPTION START: \(clip.language)")
-        let startedAt = Date()
-        let results = try await clipWhisper.transcribe(
-            audioPath: audioURL.path,
-            audioInputOptions: AudioInputOptions(audioLoadingMode: .fullFile),
-            decodeOptions: options
-        )
-        let elapsed = Date().timeIntervalSince(startedAt)
-        diagnostic("TRANSCRIPTION COMPLETE: \(clip.language) in \(String(format: "%.2f", elapsed)) seconds")
-
-        let orderedSegments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
-        let diagnostics = orderedSegments.map { segment -> SegmentDiagnostic in
-            let reason = segmentRejectionReason(segment)
-            return SegmentDiagnostic(
-                start: Double(segment.start),
-                end: Double(segment.end),
-                noSpeechProbability: Double(segment.noSpeechProb),
-                averageLogProbability: Double(segment.avgLogprob),
-                compressionRatio: Double(segment.compressionRatio),
-                text: segment.text,
-                accepted: reason == nil,
-                rejectionReason: reason
-            )
-        }
-        let acceptedSegments = orderedSegments.filter { segmentRejectionReason($0) == nil }
-        let hypothesis = acceptedSegments.map(\.text).joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let referenceWords = normalizeTokens(clip.english_reference)
-        let hypothesisWords = normalizeTokens(hypothesis)
-        let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
-        let errors = counts.substitutions + counts.deletions + counts.insertions
-        let wordErrorRate = 100.0 * Double(errors) / Double(max(1, referenceWords.count))
-        let totalProcessingSeconds = modelLoadSeconds + elapsed
-        let rawLastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
-        let inRangeSegments = orderedSegments.filter {
-            Double($0.start) >= -0.25 &&
-            Double($0.start) < audioDuration + 0.25 &&
-            Double($0.end) <= audioDuration + 0.25
-        }
-        let outOfRangeSegmentCount = orderedSegments.count - inRangeSegments.count
-        let lastEnd = inRangeSegments.map { min(Double($0.end), audioDuration) }.max() ?? 0
-        let coverage = min(100.0, max(0.0, lastEnd / audioDuration * 100.0))
-        let detected = Array(Set(results.map(\.language))).sorted()
-        let expectedCode = clip.language == "jp" ? "ja" : clip.language
-        let detectedSource = detected.contains(expectedCode)
-
-        let metric = LanguageSmokeMetric(
-            sourceLanguage: clip.language,
-            languageName: clip.language_name,
-            detectedLanguages: detected,
-            detectedSourceLanguage: detectedSource,
-            audioDurationSeconds: audioDuration,
-            lastSegmentEndSeconds: lastEnd,
-            rawLastSegmentEndSeconds: rawLastEnd,
-            timestampOutOfRangeSegments: outOfRangeSegmentCount,
-            subtitleCoveragePercent: coverage,
-            referenceWords: referenceWords.count,
-            recognizedWords: hypothesisWords.count,
-            substitutions: counts.substitutions,
-            deletions: counts.deletions,
-            insertions: counts.insertions,
-            wordErrorRatePercent: wordErrorRate,
-            wordMatchPercent: max(0.0, 100.0 - wordErrorRate),
-            segmentCount: orderedSegments.count,
-            acceptedSegmentCount: acceptedSegments.count,
-            modelLoadSeconds: modelLoadSeconds,
-            transcriptionSeconds: elapsed,
-            totalProcessingSeconds: totalProcessingSeconds,
-            realTimeFactor: totalProcessingSeconds / max(audioDuration, 0.001)
-        )
-        languageMetrics.append(metric)
-        totalReferenceWords += referenceWords.count
-        totalSubstitutions += counts.substitutions
-        totalDeletions += counts.deletions
-        totalInsertions += counts.insertions
         totalAudioDuration += audioDuration
-        totalModelLoad += modelLoadSeconds
-        totalTranscription += elapsed
+        let expectedCode = clip.language == "jp" ? "ja" : clip.language
 
-        let safeCode = clip.language.filter { $0.isLetter || $0.isNumber }
-        try hypothesis.write(
-            to: outputDirectory.appendingPathComponent("auto-\(safeCode)-hypothesis.txt"),
-            atomically: true,
-            encoding: .utf8
-        )
-        try encoder.encode(diagnostics).write(
-            to: outputDirectory.appendingPathComponent("auto-\(safeCode)-segments.json"),
-            options: .atomic
-        )
+        for mode in ["auto", "pinned"] {
+            let isPinned = mode == "pinned"
+            let modeLabel = isPinned ? "PINNED" : "AUTO"
+            diagnostic("TRANSCRIPTION START \(modeLabel): \(clip.language)")
+            var options = DecodingOptions(
+                task: .translate,
+                language: isPinned ? expectedCode : nil,
+                temperatureFallbackCount: 5,
+                detectLanguage: !isPinned,
+                skipSpecialTokens: true,
+                suppressBlank: true,
+                compressionRatioThreshold: 2.4,
+                logProbThreshold: -1.0,
+                noSpeechThreshold: 0.6
+            )
+            options.wordTimestamps = true
+            if usesLargeModel {
+                options.chunkingStrategy = .vad
+            }
 
-        diagnostic("DETECTED \(clip.language): \(detected.joined(separator: ", "))")
-        diagnostic("DETECTED SOURCE LANGUAGE \(clip.language): \(detectedSource ? "yes" : "no")")
-        diagnostic("OUT-OF-RANGE TIMESTAMP SEGMENTS \(clip.language): \(outOfRangeSegmentCount)")
-        diagnostic(String(format: "RAW LAST SEGMENT END \(clip.language): %.2f seconds", rawLastEnd))
-        diagnostic(String(format: "COVERAGE \(clip.language): %.2f%%", coverage))
-        diagnostic(String(format: "WORD MATCH \(clip.language): %.2f%%", metric.wordMatchPercent))
-        diagnostic(String(format: "TRANSCRIPTION TIME \(clip.language): %.2f seconds", elapsed))
+            let startedAt = Date()
+            let results = try await clipWhisper.transcribe(
+                audioPath: audioURL.path,
+                audioInputOptions: AudioInputOptions(audioLoadingMode: .fullFile),
+                decodeOptions: options
+            )
+            let elapsed = Date().timeIntervalSince(startedAt)
+            if isPinned {
+                pinnedTranscription += elapsed
+            } else {
+                autoTranscription += elapsed
+            }
+            diagnostic("TRANSCRIPTION COMPLETE \(modeLabel): \(clip.language) in \(String(format: "%.2f", elapsed)) seconds")
 
-        // Explicitly release Core ML components between independent language clips.
-        // This limits peak memory on hosted runners and mirrors the app's one-engine lifecycle.
+            let orderedSegments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
+            let segmentDiagnostics = orderedSegments.map { segment -> SegmentDiagnostic in
+                let reason = segmentRejectionReason(segment)
+                return SegmentDiagnostic(
+                    start: Double(segment.start),
+                    end: Double(segment.end),
+                    noSpeechProbability: Double(segment.noSpeechProb),
+                    averageLogProbability: Double(segment.avgLogprob),
+                    compressionRatio: Double(segment.compressionRatio),
+                    text: segment.text,
+                    accepted: reason == nil,
+                    rejectionReason: reason
+                )
+            }
+            let acceptedSegments = orderedSegments.filter { segmentRejectionReason($0) == nil }
+            let hypothesis = acceptedSegments.map(\.text).joined(separator: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let referenceWords = normalizeTokens(clip.english_reference)
+            let hypothesisWords = normalizeTokens(hypothesis)
+            let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
+            let errors = counts.substitutions + counts.deletions + counts.insertions
+            let wordErrorRate = 100.0 * Double(errors) / Double(max(1, referenceWords.count))
+            let totalProcessingSeconds = modelLoadSeconds + elapsed
+            let rawLastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
+            let inRangeSegments = orderedSegments.filter {
+                Double($0.start) >= -0.25 &&
+                Double($0.start) < audioDuration + 0.25 &&
+                Double($0.end) <= audioDuration + 0.25
+            }
+            let outOfRangeSegmentCount = orderedSegments.count - inRangeSegments.count
+            let lastEnd = inRangeSegments.map { min(Double($0.end), audioDuration) }.max() ?? 0
+            let coverage = min(100.0, max(0.0, lastEnd / audioDuration * 100.0))
+            let detected = Array(Set(results.map(\.language))).sorted()
+            let detectedSource = detected.contains(expectedCode)
+
+            let metric = LanguageSmokeMetric(
+                mode: mode,
+                sourceLanguage: clip.language,
+                languageName: clip.language_name,
+                detectedLanguages: detected,
+                detectedSourceLanguage: detectedSource,
+                audioDurationSeconds: audioDuration,
+                lastSegmentEndSeconds: lastEnd,
+                rawLastSegmentEndSeconds: rawLastEnd,
+                timestampOutOfRangeSegments: outOfRangeSegmentCount,
+                subtitleCoveragePercent: coverage,
+                referenceWords: referenceWords.count,
+                recognizedWords: hypothesisWords.count,
+                substitutions: counts.substitutions,
+                deletions: counts.deletions,
+                insertions: counts.insertions,
+                wordErrorRatePercent: wordErrorRate,
+                wordMatchPercent: max(0.0, 100.0 - wordErrorRate),
+                segmentCount: orderedSegments.count,
+                acceptedSegmentCount: acceptedSegments.count,
+                modelLoadSeconds: modelLoadSeconds,
+                transcriptionSeconds: elapsed,
+                totalProcessingSeconds: totalProcessingSeconds,
+                realTimeFactor: totalProcessingSeconds / max(audioDuration, 0.001)
+            )
+            languageMetrics.append(metric)
+
+            let safeCode = clip.language.filter { $0.isLetter || $0.isNumber }
+            try hypothesis.write(
+                to: outputDirectory.appendingPathComponent("\(mode)-\(safeCode)-hypothesis.txt"),
+                atomically: true,
+                encoding: .utf8
+            )
+            try encoder.encode(segmentDiagnostics).write(
+                to: outputDirectory.appendingPathComponent("\(mode)-\(safeCode)-segments.json"),
+                options: .atomic
+            )
+
+            diagnostic("DETECTED \(modeLabel) \(clip.language): \(detected.joined(separator: ", "))")
+            diagnostic("DETECTED SOURCE LANGUAGE \(modeLabel) \(clip.language): \(detectedSource ? "yes" : "no")")
+            diagnostic("OUT-OF-RANGE TIMESTAMP SEGMENTS \(modeLabel) \(clip.language): \(outOfRangeSegmentCount)")
+            diagnostic(String(format: "RAW LAST SEGMENT END \(modeLabel) \(clip.language): %.2f seconds", rawLastEnd))
+            diagnostic(String(format: "COVERAGE \(modeLabel) \(clip.language): %.2f%%", coverage))
+            diagnostic(String(format: "WORD MATCH \(modeLabel) \(clip.language): %.2f%%", metric.wordMatchPercent))
+            diagnostic(String(format: "TRANSCRIPTION TIME \(modeLabel) \(clip.language): %.2f seconds", elapsed))
+        }
+
+        // Release Core ML components before loading the next unrelated language.
         await clipWhisper.unloadModels()
         diagnostic("MODEL UNLOAD COMPLETE: \(clip.language)")
     }
 
-    let totalErrors = totalSubstitutions + totalDeletions + totalInsertions
-    let overallWER = 100.0 * Double(totalErrors) / Double(max(1, totalReferenceWords))
+    let autoMetrics = languageMetrics.filter { $0.mode == "auto" }
+    let pinnedMetrics = languageMetrics.filter { $0.mode == "pinned" }
+    let autoOverall = overallMetric(for: autoMetrics)
+    let pinnedOverall = overallMetric(for: pinnedMetrics)
+    let totalTranscription = autoTranscription + pinnedTranscription
+    let totalProcessing = totalModelLoad + totalTranscription
     let report = MultilingualSmokeReport(
         model: requestedModel,
         task: "translate",
-        languageCount: languageMetrics.count,
+        languageCount: manifest.segments.count,
+        evaluationPasses: 2,
         totalAudioDurationSeconds: totalAudioDuration,
         totalModelLoadSeconds: totalModelLoad,
+        autoTranscriptionSeconds: autoTranscription,
+        pinnedTranscriptionSeconds: pinnedTranscription,
         totalTranscriptionSeconds: totalTranscription,
-        totalProcessingSeconds: totalModelLoad + totalTranscription,
-        aggregateRealTimeFactor: (totalModelLoad + totalTranscription) / max(totalAudioDuration, 0.001),
-        overall: MultilingualOverallMetric(
-            referenceWords: totalReferenceWords,
-            substitutions: totalSubstitutions,
-            deletions: totalDeletions,
-            insertions: totalInsertions,
-            wordErrorRatePercent: overallWER,
-            wordMatchPercent: max(0.0, 100.0 - overallWER)
-        ),
+        totalProcessingSeconds: totalProcessing,
+        aggregateRealTimeFactor: totalProcessing / max(totalAudioDuration * 2.0, 0.001),
+        overall: autoOverall,
+        pinnedOverall: pinnedOverall,
         languages: languageMetrics
     )
     try encoder.encode(report).write(
         to: outputDirectory.appendingPathComponent("per-language-metrics.json"),
         options: .atomic
     )
-    print("")
-    print("MULTILINGUAL AUTO-DETECTION COMPLETE")
-    print("LANGUAGE CLIPS: \(languageMetrics.count)")
-    print(String(format: "OVERALL WORD MATCH: %.2f%%", report.overall.wordMatchPercent))
-    print(String(format: "TOTAL MODEL LOAD: %.2f seconds", report.totalModelLoadSeconds))
-    print(String(format: "TOTAL END-TO-END TIME: %.2f seconds", report.totalProcessingSeconds))
-    print(String(format: "AGGREGATE REAL-TIME FACTOR: %.2fx", report.aggregateRealTimeFactor))
+    diagnostic("MULTILINGUAL AUTO VS PINNED COMPLETE")
+    diagnostic("LANGUAGE CLIPS: \(manifest.segments.count)")
+    diagnostic(String(format: "AUTO OVERALL WORD MATCH: %.2f%%", autoOverall.wordMatchPercent))
+    diagnostic(String(format: "PINNED OVERALL WORD MATCH: %.2f%%", pinnedOverall.wordMatchPercent))
+    diagnostic(String(format: "TOTAL MODEL LOAD: %.2f seconds", report.totalModelLoadSeconds))
+    diagnostic(String(format: "AUTO TRANSCRIPTION TIME: %.2f seconds", autoTranscription))
+    diagnostic(String(format: "PINNED TRANSCRIPTION TIME: %.2f seconds", pinnedTranscription))
+    diagnostic(String(format: "TOTAL END-TO-END TIME: %.2f seconds", report.totalProcessingSeconds))
+    diagnostic(String(format: "AGGREGATE REAL-TIME FACTOR: %.2fx", report.aggregateRealTimeFactor))
 }
-
 struct TestMode {
     let name: String
     let task: DecodingTask
