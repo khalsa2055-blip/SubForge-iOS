@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   compare:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
