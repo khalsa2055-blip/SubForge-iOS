@@ -167,7 +167,7 @@ LANGUAGES = [
 ]
 
 def first_sentences(value: str, count: int) -> str:
-    parts = [part.strip() for part in re.split(r"(?<=[.!?。！？])\\s*", value) if part.strip()]
+    parts = [part.strip() for part in re.findall(r"[^.!?。！？]+[.!?。！？]*", value) if part.strip()]
     return " ".join(parts[:count]) if parts else value
 
 
@@ -231,9 +231,9 @@ def main() -> None:
         )
 
     if args.quick:
-        quick_reference = first_sentences(ENGLISH_REFERENCE, 5)
+        quick_reference = first_sentences(ENGLISH_REFERENCE, 3)
         for item in selected:
-            item["source"] = first_sentences(item["source"], 5)
+            item["source"] = first_sentences(item["source"], 3)
             item["english_reference"] = quick_reference
 
     silence = args.output / "silence.wav"
