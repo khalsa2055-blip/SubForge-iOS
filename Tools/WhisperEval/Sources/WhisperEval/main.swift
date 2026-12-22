@@ -185,6 +185,8 @@ struct LanguageSmokeMetric: Codable {
     let detectedSourceLanguage: Bool
     let audioDurationSeconds: Double
     let lastSegmentEndSeconds: Double
+    let rawLastSegmentEndSeconds: Double
+    let timestampOutOfRangeSegments: Int
     let subtitleCoveragePercent: Double
     let referenceWords: Int
     let recognizedWords: Int
@@ -223,6 +225,8 @@ func runMultilingualAuto(
     manifestURL: URL,
     outputDirectory: URL,
     whisper: WhisperKit,
+    modelCacheDirectory: URL,
+    computeOptions: ModelComputeOptions,
     requestedModel: String
 ) async throws {
     let manifestData = try Data(contentsOf: manifestURL)
@@ -233,11 +237,8 @@ func runMultilingualAuto(
         ])
     }
 
-    let usesLargeModel = whisper.modelVariant == .largev3
-    if usesLargeModel {
-        // Match the app's Large-v3 energy VAD and full-file path for clips under five minutes.
-        whisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
-    }
+    // Create an independent transcriber for each input video, mirroring the app lifecycle.
+    var clipWhisper = whisper
 
     var languageMetrics: [LanguageSmokeMetric] = []
     var totalReferenceWords = 0
@@ -249,7 +250,23 @@ func runMultilingualAuto(
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
-    for clip in manifest.segments {
+    for (clipIndex, clip) in manifest.segments.enumerated() {
+        if clipIndex > 0 {
+            print("RESET TRANSCRIBER FOR INDEPENDENT VIDEO")
+            clipWhisper = try await WhisperKit(
+                model: requestedModel,
+                downloadBase: modelCacheDirectory,
+                tokenizerFolder: modelCacheDirectory,
+                computeOptions: computeOptions
+            )
+            try await clipWhisper.loadModels()
+        }
+
+        let usesLargeModel = clipWhisper.modelVariant == .largev3
+        if usesLargeModel {
+            clipWhisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
+        }
+
         let audioURL = manifestURL.deletingLastPathComponent().appendingPathComponent(clip.audio_file)
         guard FileManager.default.fileExists(atPath: audioURL.path) else {
             throw NSError(domain: "WhisperEval", code: 12, userInfo: [
@@ -284,7 +301,7 @@ func runMultilingualAuto(
         print("")
         print("=== SOURCE LANGUAGE: \(clip.language) (\(clip.language_name)) ===")
         let startedAt = Date()
-        let results = try await whisper.transcribe(
+        let results = try await clipWhisper.transcribe(
             audioPath: audioURL.path,
             audioInputOptions: AudioInputOptions(audioLoadingMode: .fullFile),
             decodeOptions: options
@@ -313,7 +330,14 @@ func runMultilingualAuto(
         let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
         let errors = counts.substitutions + counts.deletions + counts.insertions
         let wordErrorRate = 100.0 * Double(errors) / Double(max(1, referenceWords.count))
-        let lastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
+        let rawLastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
+        let inRangeSegments = orderedSegments.filter {
+            Double($0.start) >= -0.25 &&
+            Double($0.start) < audioDuration + 0.25 &&
+            Double($0.end) <= audioDuration + 0.25
+        }
+        let outOfRangeSegmentCount = orderedSegments.count - inRangeSegments.count
+        let lastEnd = inRangeSegments.map { min(Double($0.end), audioDuration) }.max() ?? 0
         let coverage = min(100.0, max(0.0, lastEnd / audioDuration * 100.0))
         let detected = Array(Set(results.map(\.language))).sorted()
         let expectedCode = clip.language == "jp" ? "ja" : clip.language
@@ -326,6 +350,8 @@ func runMultilingualAuto(
             detectedSourceLanguage: detectedSource,
             audioDurationSeconds: audioDuration,
             lastSegmentEndSeconds: lastEnd,
+            rawLastSegmentEndSeconds: rawLastEnd,
+            timestampOutOfRangeSegments: outOfRangeSegmentCount,
             subtitleCoveragePercent: coverage,
             referenceWords: referenceWords.count,
             recognizedWords: hypothesisWords.count,
@@ -360,6 +386,8 @@ func runMultilingualAuto(
 
         print("DETECTED: \(detected.joined(separator: ", "))")
         print("DETECTED SOURCE LANGUAGE: \(detectedSource ? "yes" : "no")")
+        print("OUT-OF-RANGE TIMESTAMP SEGMENTS: \(outOfRangeSegmentCount)")
+        print(String(format: "RAW LAST SEGMENT END: %.2f seconds", rawLastEnd))
         print(String(format: "COVERAGE: %.2f%%", coverage))
         print(String(format: "WORD MATCH: %.2f%%", metric.wordMatchPercent))
         print(String(format: "TRANSCRIPTION TIME: %.2f seconds", elapsed))
@@ -483,6 +511,8 @@ struct WhisperEval {
                 manifestURL: inputURL,
                 outputDirectory: outputDirectory,
                 whisper: whisper,
+                modelCacheDirectory: cache,
+                computeOptions: computeOptions,
                 requestedModel: requestedModel
             )
             return
