@@ -197,7 +197,9 @@ struct LanguageSmokeMetric: Codable {
     let wordMatchPercent: Double
     let segmentCount: Int
     let acceptedSegmentCount: Int
+    let modelLoadSeconds: Double
     let transcriptionSeconds: Double
+    let totalProcessingSeconds: Double
     let realTimeFactor: Double
 }
 
@@ -215,7 +217,9 @@ struct MultilingualSmokeReport: Codable {
     let task: String
     let languageCount: Int
     let totalAudioDurationSeconds: Double
+    let totalModelLoadSeconds: Double
     let totalTranscriptionSeconds: Double
+    let totalProcessingSeconds: Double
     let aggregateRealTimeFactor: Double
     let overall: MultilingualOverallMetric
     let languages: [LanguageSmokeMetric]
@@ -242,6 +246,7 @@ func runMultilingualAuto(
     var totalDeletions = 0
     var totalInsertions = 0
     var totalAudioDuration = 0.0
+    var totalModelLoad = 0.0
     var totalTranscription = 0.0
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -250,6 +255,7 @@ func runMultilingualAuto(
         // Match the app's one-video-per-engine lifecycle and prevent timing state
         // from one unrelated file from leaking into the next diagnostic sample.
         print("LOAD FRESH TRANSCRIBER FOR \(clip.language)")
+        let modelLoadStartedAt = Date()
         let clipWhisper = try await WhisperKit(
             model: requestedModel,
             downloadBase: modelCacheDirectory,
@@ -257,6 +263,7 @@ func runMultilingualAuto(
             computeOptions: computeOptions
         )
         try await clipWhisper.loadModels()
+        let modelLoadSeconds = Date().timeIntervalSince(modelLoadStartedAt)
 
         let usesLargeModel = clipWhisper.modelVariant == .largev3
         if usesLargeModel {
@@ -358,8 +365,10 @@ func runMultilingualAuto(
             wordMatchPercent: max(0.0, 100.0 - wordErrorRate),
             segmentCount: orderedSegments.count,
             acceptedSegmentCount: acceptedSegments.count,
+            modelLoadSeconds: modelLoadSeconds,
             transcriptionSeconds: elapsed,
-            realTimeFactor: elapsed / max(audioDuration, 0.001)
+            totalProcessingSeconds: totalProcessingSeconds,
+            realTimeFactor: totalProcessingSeconds / max(audioDuration, 0.001)
         )
         languageMetrics.append(metric)
         totalReferenceWords += referenceWords.count
@@ -367,7 +376,9 @@ func runMultilingualAuto(
         totalDeletions += counts.deletions
         totalInsertions += counts.insertions
         totalAudioDuration += audioDuration
+        totalModelLoad += modelLoadSeconds
         totalTranscription += elapsed
+        let totalProcessingSeconds = modelLoadSeconds + elapsed
 
         let safeCode = clip.language.filter { $0.isLetter || $0.isNumber }
         try hypothesis.write(
@@ -396,8 +407,10 @@ func runMultilingualAuto(
         task: "translate",
         languageCount: languageMetrics.count,
         totalAudioDurationSeconds: totalAudioDuration,
+        totalModelLoadSeconds: totalModelLoad,
         totalTranscriptionSeconds: totalTranscription,
-        aggregateRealTimeFactor: totalTranscription / max(totalAudioDuration, 0.001),
+        totalProcessingSeconds: totalModelLoad + totalTranscription,
+        aggregateRealTimeFactor: (totalModelLoad + totalTranscription) / max(totalAudioDuration, 0.001),
         overall: MultilingualOverallMetric(
             referenceWords: totalReferenceWords,
             substitutions: totalSubstitutions,
@@ -416,6 +429,8 @@ func runMultilingualAuto(
     print("MULTILINGUAL AUTO-DETECTION COMPLETE")
     print("LANGUAGE CLIPS: \(languageMetrics.count)")
     print(String(format: "OVERALL WORD MATCH: %.2f%%", report.overall.wordMatchPercent))
+    print(String(format: "TOTAL MODEL LOAD: %.2f seconds", report.totalModelLoadSeconds))
+    print(String(format: "TOTAL END-TO-END TIME: %.2f seconds", report.totalProcessingSeconds))
     print(String(format: "AGGREGATE REAL-TIME FACTOR: %.2fx", report.aggregateRealTimeFactor))
 }
 
