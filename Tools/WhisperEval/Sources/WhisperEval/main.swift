@@ -178,7 +178,7 @@ struct WhisperEval {
     static func main() async throws {
         guard (4...6).contains(CommandLine.arguments.count) else {
             throw NSError(domain: "WhisperEval", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|all] [model]"
+                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|fixed_language|all] [model] [source-language]"
             ])
         }
 
@@ -194,7 +194,8 @@ struct WhisperEval {
             audioURL = inputURL
         }
         let requestedMode = CommandLine.arguments.count >= 5 ? CommandLine.arguments[4] : "all"
-        let requestedModel = CommandLine.arguments.count == 6 ? CommandLine.arguments[5] : "small"
+        let requestedModel = CommandLine.arguments.count >= 6 ? CommandLine.arguments[5] : "small"
+        let requestedSourceLanguage = CommandLine.arguments.count == 7 ? CommandLine.arguments[6] : nil
 
         let referenceText = try String(contentsOfFile: referencePath, encoding: .utf8)
         let referenceWords = normalizeTokens(referenceText)
@@ -237,11 +238,26 @@ struct WhisperEval {
         // Run the same 30-second incremental path used for long videos, but with
         // the larger multilingual model selected by the workflow.
         let calibrationModes: Set<String> = ["incremental_translate_auto"]
-        let selectedModes = modes.filter {
-            requestedMode == "all" ||
-            (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
-            $0.name == requestedMode
+        if requestedMode == "fixed_language" && requestedSourceLanguage == nil {
+            throw NSError(domain: "WhisperEval", code: 7, userInfo: [
+                NSLocalizedDescriptionKey: "fixed_language mode requires a source-language code such as es, fr, ar, or hi."
+            ])
         }
+        let fixedLanguageMode = TestMode(
+            name: "fixed_language_translate",
+            task: .translate,
+            language: requestedSourceLanguage,
+            detectLanguage: false,
+            chunkDurationSeconds: 30,
+            maxBufferedChunks: 4
+        )
+        let selectedModes = requestedMode == "fixed_language"
+            ? [fixedLanguageMode]
+            : modes.filter {
+                requestedMode == "all" ||
+                (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
+                $0.name == requestedMode
+            }
         guard !selectedModes.isEmpty else {
             throw NSError(domain: "WhisperEval", code: 6, userInfo: [
                 NSLocalizedDescriptionKey: "Unknown mode '\(requestedMode)'. Choose one of: \(modes.map(\.name).joined(separator: ", ")), or all."

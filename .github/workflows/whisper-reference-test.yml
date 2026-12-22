@@ -56,6 +56,41 @@ jobs:
             calibration \
             large-v3-v20240930_626MB
 
+      - name: Isolate a Spanish speech clip for explicit-language translation diagnostic
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+          manifest = json.loads(Path("output/multilingual-manifest.json").read_text(encoding="utf-8"))
+          clip = next(item for item in manifest["segments"] if item["language"] == "es")
+          start = float(clip["start_seconds"])
+          duration = float(clip["end_seconds"]) - start
+          subprocess.run([
+              "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+              "-ss", f"{start:.4f}", "-i", "output/reference.wav",
+              "-t", f"{duration:.4f}", "-ac", "1", "-ar", "16000",
+              "-c:a", "pcm_s16le", "output/diagnostic-spanish.wav"
+          ], check=True)
+          Path("output/diagnostic-spanish-reference.txt").write_text(
+              clip["english_reference"] + "\\n", encoding="utf-8"
+          )
+          print(f"Spanish clip: {start:.2f}s for {duration:.2f}s")
+          PY
+
+      - name: Compare automatic language detection with a fixed Spanish source-language hint
+        working-directory: Tools/WhisperEval
+        run: |
+          set -euo pipefail
+          swift run -c release WhisperEval \
+            ../../output/diagnostic-spanish.wav \
+            ../../output/diagnostic-spanish-reference.txt \
+            ../../output/diagnostic-spanish-results \
+            fixed_language \
+            large-v3-v20240930_626MB \
+            es
+
       - name: Calculate per-language accuracy and verify long-audio coverage
         run: |
           set -euo pipefail
@@ -77,5 +112,8 @@ jobs:
             output/multilingual-manifest.json
             output/test-details.txt
             output/evaluation/**
+            output/diagnostic-spanish.wav
+            output/diagnostic-spanish-reference.txt
+            output/diagnostic-spanish-results/**
           if-no-files-found: warn
           retention-days: 30
