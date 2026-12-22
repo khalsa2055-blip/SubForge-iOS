@@ -1,0 +1,95 @@
+name: Whisper Source-Language Translation Smoke Test
+
+on:
+  push:
+    branches: [main, candidate/medium-model-accuracy]
+    paths:
+      - 'Tools/WhisperEval/Sources/WhisperEval/main.swift'
+      - '.github/workflows/whisper-translation-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  translation:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install FFmpeg and multilingual speech synthesizer
+        run: brew install ffmpeg espeak-ng
+
+      - name: Cache WhisperKit Large-v3 model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
+          key: subforge-whisperkit-large-v3-626mb-macos15-v1
+
+      - name: Generate multilingual source fixture
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          python3 Tools/WhisperEval/generate_multilingual_fixture.py \
+            --output output \
+            --duration 1800
+
+      - name: Isolate a 25-second Spanish speech sample
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import subprocess
+          from pathlib import Path
+          manifest = json.loads(Path("output/multilingual-manifest.json").read_text(encoding="utf-8"))
+          clip = next(item for item in manifest["segments"] if item["language"] == "es")
+          start = float(clip["start_seconds"])
+          duration = min(25.0, float(clip["end_seconds"]) - start)
+          subprocess.run([
+              "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+              "-ss", f"{start:.4f}", "-i", "output/reference.wav",
+              "-t", f"{duration:.4f}", "-ac", "1", "-ar", "16000",
+              "-c:a", "pcm_s16le", "output/spanish-25s.wav"
+          ], check=True)
+          Path("output/spanish-reference.txt").write_text(
+              clip["english_reference"] + "\n", encoding="utf-8"
+          )
+          print(f"Spanish sample: {start:.2f}s for {duration:.2f}s")
+          PY
+
+      - name: Test translate with automatic language detection
+        working-directory: Tools/WhisperEval
+        run: |
+          set -euo pipefail
+          swift run -c release WhisperEval \
+            ../../output/spanish-25s.wav \
+            ../../output/spanish-reference.txt \
+            ../../output/auto-results \
+            incremental_translate_auto \
+            large-v3-v20240930_626MB
+
+      - name: Test translate with the detected Spanish source language supplied explicitly
+        working-directory: Tools/WhisperEval
+        run: |
+          set -euo pipefail
+          swift run -c release WhisperEval \
+            ../../output/spanish-25s.wav \
+            ../../output/spanish-reference.txt \
+            ../../output/fixed-results \
+            fixed_language \
+            large-v3-v20240930_626MB \
+            es
+
+      - name: Upload language-translation diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-translation-smoke-diagnostic
+          path: |
+            output/spanish-25s.wav
+            output/spanish-reference.txt
+            output/auto-results/**
+            output/fixed-results/**
+          if-no-files-found: warn
+          retention-days: 30

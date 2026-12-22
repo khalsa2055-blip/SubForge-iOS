@@ -176,7 +176,7 @@ struct TestMode {
 @main
 struct WhisperEval {
     static func main() async throws {
-        guard (4...6).contains(CommandLine.arguments.count) else {
+        guard (4...7).contains(CommandLine.arguments.count) else {
             throw NSError(domain: "WhisperEval", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|fixed_language|all] [model] [source-language]"
             ])
