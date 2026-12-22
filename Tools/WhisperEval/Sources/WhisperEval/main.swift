@@ -162,6 +162,239 @@ func editCounts(reference: [String], hypothesis: [String]) -> EditCounts {
     return counts
 }
 
+
+struct MultilingualFixtureManifest: Decodable {
+    struct Language: Decodable {
+        let code: String
+        let name: String
+    }
+    struct Clip: Decodable {
+        let language: String
+        let language_name: String
+        let audio_file: String
+        let english_reference: String
+    }
+    let languages: [Language]
+    let segments: [Clip]
+}
+
+struct LanguageSmokeMetric: Codable {
+    let sourceLanguage: String
+    let languageName: String
+    let detectedLanguages: [String]
+    let detectedSourceLanguage: Bool
+    let audioDurationSeconds: Double
+    let lastSegmentEndSeconds: Double
+    let subtitleCoveragePercent: Double
+    let referenceWords: Int
+    let recognizedWords: Int
+    let substitutions: Int
+    let deletions: Int
+    let insertions: Int
+    let wordErrorRatePercent: Double
+    let wordMatchPercent: Double
+    let segmentCount: Int
+    let acceptedSegmentCount: Int
+    let transcriptionSeconds: Double
+    let realTimeFactor: Double
+}
+
+struct MultilingualOverallMetric: Codable {
+    let referenceWords: Int
+    let substitutions: Int
+    let deletions: Int
+    let insertions: Int
+    let wordErrorRatePercent: Double
+    let wordMatchPercent: Double
+}
+
+struct MultilingualSmokeReport: Codable {
+    let model: String
+    let task: String
+    let languageCount: Int
+    let totalAudioDurationSeconds: Double
+    let totalTranscriptionSeconds: Double
+    let aggregateRealTimeFactor: Double
+    let overall: MultilingualOverallMetric
+    let languages: [LanguageSmokeMetric]
+}
+
+func runMultilingualAuto(
+    manifestURL: URL,
+    outputDirectory: URL,
+    whisper: WhisperKit,
+    requestedModel: String
+) async throws {
+    let manifestData = try Data(contentsOf: manifestURL)
+    let manifest = try JSONDecoder().decode(MultilingualFixtureManifest.self, from: manifestData)
+    guard !manifest.segments.isEmpty else {
+        throw NSError(domain: "WhisperEval", code: 11, userInfo: [
+            NSLocalizedDescriptionKey: "The multilingual fixture contains no independent language clips."
+        ])
+    }
+
+    let usesLargeModel = whisper.modelVariant == .largev3
+    if usesLargeModel {
+        // Match the app's Large-v3 energy VAD and full-file path for clips under five minutes.
+        whisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
+    }
+
+    var languageMetrics: [LanguageSmokeMetric] = []
+    var totalReferenceWords = 0
+    var totalSubstitutions = 0
+    var totalDeletions = 0
+    var totalInsertions = 0
+    var totalAudioDuration = 0.0
+    var totalTranscription = 0.0
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+
+    for clip in manifest.segments {
+        let audioURL = manifestURL.deletingLastPathComponent().appendingPathComponent(clip.audio_file)
+        guard FileManager.default.fileExists(atPath: audioURL.path) else {
+            throw NSError(domain: "WhisperEval", code: 12, userInfo: [
+                NSLocalizedDescriptionKey: "Missing audio fixture for \(clip.language): \(clip.audio_file)"
+            ])
+        }
+
+        let asset = AVURLAsset(url: audioURL)
+        let audioDuration = try await asset.load(.duration).seconds
+        guard audioDuration.isFinite, audioDuration > 0 else {
+            throw NSError(domain: "WhisperEval", code: 13, userInfo: [
+                NSLocalizedDescriptionKey: "Invalid audio duration for \(clip.language)."
+            ])
+        }
+
+        var options = DecodingOptions(
+            task: .translate,
+            language: nil,
+            temperatureFallbackCount: 5,
+            detectLanguage: true,
+            skipSpecialTokens: true,
+            suppressBlank: true,
+            compressionRatioThreshold: 2.4,
+            logProbThreshold: -1.0,
+            noSpeechThreshold: 0.6
+        )
+        options.wordTimestamps = true
+        if usesLargeModel {
+            options.chunkingStrategy = .vad
+        }
+
+        print("")
+        print("=== SOURCE LANGUAGE: \(clip.language) (\(clip.language_name)) ===")
+        let startedAt = Date()
+        let results = try await whisper.transcribe(
+            audioPath: audioURL.path,
+            audioInputOptions: AudioInputOptions(audioLoadingMode: .fullFile),
+            decodeOptions: options
+        )
+        let elapsed = Date().timeIntervalSince(startedAt)
+
+        let orderedSegments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
+        let diagnostics = orderedSegments.map { segment -> SegmentDiagnostic in
+            let reason = segmentRejectionReason(segment)
+            return SegmentDiagnostic(
+                start: Double(segment.start),
+                end: Double(segment.end),
+                noSpeechProbability: Double(segment.noSpeechProb),
+                averageLogProbability: Double(segment.avgLogprob),
+                compressionRatio: Double(segment.compressionRatio),
+                text: segment.text,
+                accepted: reason == nil,
+                rejectionReason: reason
+            )
+        }
+        let acceptedSegments = orderedSegments.filter { segmentRejectionReason($0) == nil }
+        let hypothesis = acceptedSegments.map(\.text).joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let referenceWords = normalizeTokens(clip.english_reference)
+        let hypothesisWords = normalizeTokens(hypothesis)
+        let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
+        let errors = counts.substitutions + counts.deletions + counts.insertions
+        let wordErrorRate = 100.0 * Double(errors) / Double(max(1, referenceWords.count))
+        let lastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
+        let coverage = min(100.0, max(0.0, lastEnd / audioDuration * 100.0))
+        let detected = Array(Set(results.map(\.language))).sorted()
+        let expectedCode = clip.language == "jp" ? "ja" : clip.language
+        let detectedSource = detected.contains(expectedCode)
+
+        let metric = LanguageSmokeMetric(
+            sourceLanguage: clip.language,
+            languageName: clip.language_name,
+            detectedLanguages: detected,
+            detectedSourceLanguage: detectedSource,
+            audioDurationSeconds: audioDuration,
+            lastSegmentEndSeconds: lastEnd,
+            subtitleCoveragePercent: coverage,
+            referenceWords: referenceWords.count,
+            recognizedWords: hypothesisWords.count,
+            substitutions: counts.substitutions,
+            deletions: counts.deletions,
+            insertions: counts.insertions,
+            wordErrorRatePercent: wordErrorRate,
+            wordMatchPercent: max(0.0, 100.0 - wordErrorRate),
+            segmentCount: orderedSegments.count,
+            acceptedSegmentCount: acceptedSegments.count,
+            transcriptionSeconds: elapsed,
+            realTimeFactor: elapsed / max(audioDuration, 0.001)
+        )
+        languageMetrics.append(metric)
+        totalReferenceWords += referenceWords.count
+        totalSubstitutions += counts.substitutions
+        totalDeletions += counts.deletions
+        totalInsertions += counts.insertions
+        totalAudioDuration += audioDuration
+        totalTranscription += elapsed
+
+        let safeCode = clip.language.filter { $0.isLetter || $0.isNumber }
+        try hypothesis.write(
+            to: outputDirectory.appendingPathComponent("auto-\(safeCode)-hypothesis.txt"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try encoder.encode(diagnostics).write(
+            to: outputDirectory.appendingPathComponent("auto-\(safeCode)-segments.json"),
+            options: .atomic
+        )
+
+        print("DETECTED: \(detected.joined(separator: ", "))")
+        print("DETECTED SOURCE LANGUAGE: \(detectedSource ? "yes" : "no")")
+        print(String(format: "COVERAGE: %.2f%%", coverage))
+        print(String(format: "WORD MATCH: %.2f%%", metric.wordMatchPercent))
+        print(String(format: "TRANSCRIPTION TIME: %.2f seconds", elapsed))
+    }
+
+    let totalErrors = totalSubstitutions + totalDeletions + totalInsertions
+    let overallWER = 100.0 * Double(totalErrors) / Double(max(1, totalReferenceWords))
+    let report = MultilingualSmokeReport(
+        model: requestedModel,
+        task: "translate",
+        languageCount: languageMetrics.count,
+        totalAudioDurationSeconds: totalAudioDuration,
+        totalTranscriptionSeconds: totalTranscription,
+        aggregateRealTimeFactor: totalTranscription / max(totalAudioDuration, 0.001),
+        overall: MultilingualOverallMetric(
+            referenceWords: totalReferenceWords,
+            substitutions: totalSubstitutions,
+            deletions: totalDeletions,
+            insertions: totalInsertions,
+            wordErrorRatePercent: overallWER,
+            wordMatchPercent: max(0.0, 100.0 - overallWER)
+        ),
+        languages: languageMetrics
+    )
+    try encoder.encode(report).write(
+        to: outputDirectory.appendingPathComponent("per-language-metrics.json"),
+        options: .atomic
+    )
+    print("")
+    print("MULTILINGUAL AUTO-DETECTION COMPLETE")
+    print("LANGUAGE CLIPS: \(languageMetrics.count)")
+    print(String(format: "OVERALL WORD MATCH: %.2f%%", report.overall.wordMatchPercent))
+    print(String(format: "AGGREGATE REAL-TIME FACTOR: %.2fx", report.aggregateRealTimeFactor))
+}
+
 struct TestMode {
     let name: String
     let task: DecodingTask
@@ -243,6 +476,16 @@ struct WhisperEval {
             throw NSError(domain: "WhisperEval", code: 9, userInfo: [
                 NSLocalizedDescriptionKey: "The model tokenizer is missing or mis-mapping the <|translate|> special token; WhisperKit may fall back to transcription."
             ])
+        }
+
+        if requestedMode == "multilingual_auto" {
+            try await runMultilingualAuto(
+                manifestURL: inputURL,
+                outputDirectory: outputDirectory,
+                whisper: whisper,
+                requestedModel: requestedModel
+            )
+            return
         }
 
         let modes = [
