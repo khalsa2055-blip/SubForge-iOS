@@ -1,7 +1,7 @@
-name: Whisper 30-Minute Multilingual Accuracy Benchmark
+name: Whisper Quick Multilingual Accuracy Benchmark
 
-# Run the full long-audio benchmark when the shipped model or evaluator changes.
-# The focused Spanish smoke test remains the faster translation regression check.
+# Run a short all-language translation benchmark on the exact model bundled in the IPA.
+# A 30-minute stress run remains available manually when long-duration testing is needed.
 on:
   push:
     branches: [candidate/medium-model-accuracy]
@@ -17,7 +17,7 @@ permissions:
 jobs:
   compare:
     runs-on: macos-15
-    timeout-minutes: 240
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -35,24 +35,24 @@ jobs:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
           key: subforge-whisperkit-large-v3-947mb-macos15-v1
 
-      - name: Generate exact 30-minute multilingual video and ground truth
+      - name: Generate quick multilingual video and ground truth
         run: |
           set -euo pipefail
           mkdir -p output
           python3 Tools/WhisperEval/generate_multilingual_fixture.py \
             --output output \
-            --duration 1800
-          test -s output/SubForge-30-Minute-Multilingual-Test.mp4
+            --quick
+          test -s output/SubForge-Quick-Multilingual-Test.mp4
           test -s output/reference.wav
           test -s output/reference.txt
           test -s output/multilingual-manifest.json
 
-      - name: Benchmark the same quantized Large-v3 model bundled in the iOS IPA
+      - name: Benchmark the same Large-v3 model bundled in the iOS IPA
         working-directory: Tools/WhisperEval
         run: |
           set -euo pipefail
           swift run -c release WhisperEval \
-            ../../output/SubForge-30-Minute-Multilingual-Test.mp4 \
+            ../../output/SubForge-Quick-Multilingual-Test.mp4 \
             ../../output/reference.txt \
             ../../output/evaluation \
             calibration \
@@ -67,13 +67,13 @@ jobs:
             --model-metrics output/evaluation/incremental_translate_auto-metrics.json \
             --output output/evaluation/per-language-metrics.json
 
-      - name: Upload 30-minute test video, ground truth, transcript, and metrics
+      - name: Upload quick multilingual test video, ground truth, transcript, and metrics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: subforge-30-minute-multilingual-benchmark
+          name: subforge-quick-multilingual-benchmark
           path: |
-            output/SubForge-30-Minute-Multilingual-Test.mp4
+            output/SubForge-Quick-Multilingual-Test.mp4
             output/reference.wav
             output/reference.txt
             output/multilingual-manifest.json

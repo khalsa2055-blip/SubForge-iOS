@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Generate a deterministic 30-minute multilingual speech fixture with eSpeak NG."""
+"""Generate a multilingual speech fixture with a fast CI profile and a full stress profile."""
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -165,6 +166,11 @@ LANGUAGES = [
     },
 ]
 
+def first_sentences(value: str, count: int) -> str:
+    parts = [part.strip() for part in re.split(r"(?<=[.!?。！？])\\s*", value) if part.strip()]
+    return " ".join(parts[:count]) if parts else value
+
+
 def run(command: list[str]) -> str:
     completed = subprocess.run(command, check=True, text=True, capture_output=True)
     return completed.stdout.strip()
@@ -199,9 +205,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--duration", type=int, default=1800)
+    parser.add_argument("--quick", action="store_true", help="Create one short speech passage per available language.")
     args = parser.parse_args()
 
-    if args.duration < 900:
+    if not args.quick and args.duration < 900:
         raise SystemExit("The long-audio fixture must be at least 15 minutes.")
     args.output.mkdir(parents=True, exist_ok=True)
     raw_dir = args.output / "tts-source"
@@ -223,6 +230,12 @@ def main() -> None:
             + ", ".join(item["key"] for item in selected)
         )
 
+    if args.quick:
+        quick_reference = first_sentences(ENGLISH_REFERENCE, 5)
+        for item in selected:
+            item["source"] = first_sentences(item["source"], 5)
+            item["english_reference"] = quick_reference
+
     silence = args.output / "silence.wav"
     subprocess.run([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
@@ -231,18 +244,22 @@ def main() -> None:
         str(silence)
     ], check=True)
 
-    speeds = [140, 170, 105, 130]
-    orders = [
-        list(range(len(selected))),
-        list(reversed(range(len(selected)))),
-        list(range(2, len(selected))) + list(range(2)),
-        list(range(4, len(selected))) + list(range(4)),
-    ]
+    speeds = [150] if args.quick else [140, 170, 105, 130]
+    orders = (
+        [list(range(len(selected)))]
+        if args.quick
+        else [
+            list(range(len(selected))),
+            list(reversed(range(len(selected)))),
+            list(range(2, len(selected))) + list(range(2)),
+            list(range(4, len(selected))) + list(range(4)),
+        ]
+    )
 
     clips: list[dict[str, object]] = []
     cycle = 0
     raw_cursor = 0.0
-    while raw_cursor < 900.0:
+    while raw_cursor < (1.0 if args.quick else 900.0):
         speed = speeds[cycle % len(speeds)]
         order = orders[cycle % len(orders)]
         for item_index in order:
@@ -255,9 +272,13 @@ def main() -> None:
             ], check=True)
 
             filters = []
-            if cycle % 4 == 2:
+            if args.quick and item_index % 3 == 1:
+                filters.append("volume=0.55")
+            elif args.quick and item_index % 3 == 2:
+                filters.append("highpass=f=120,lowpass=f=4200")
+            elif not args.quick and cycle % 4 == 2:
                 filters.append("volume=0.38")
-            elif cycle % 4 == 3:
+            elif not args.quick and cycle % 4 == 3:
                 filters.append("highpass=f=120,lowpass=f=4200")
             command = [
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
@@ -276,12 +297,14 @@ def main() -> None:
                 "path": normalized_path,
                 "language": item["key"],
                 "language_name": item["label"],
-                "english_reference": ENGLISH_REFERENCE,
+                "english_reference": item.get("english_reference", ENGLISH_REFERENCE),
                 "source_start": raw_cursor,
                 "source_end": raw_cursor + duration,
             })
             raw_cursor += duration + 0.45
         cycle += 1
+        if args.quick:
+            break
         if cycle > 12:
             raise SystemExit("Could not create enough speech for a 30-minute fixture.")
 
@@ -300,7 +323,8 @@ def main() -> None:
     ], check=True)
 
     raw_duration = probe_duration(raw_audio)
-    tempo = raw_duration / args.duration
+    target_duration = raw_duration if args.quick else float(args.duration)
+    tempo = raw_duration / target_duration
     if not 0.5 <= tempo <= 2.0:
         raise SystemExit(
             f"Cannot normalize {raw_duration:.1f}s to {args.duration}s with safe atempo factor {tempo:.4f}."
@@ -333,7 +357,7 @@ def main() -> None:
 
     manifest = {
         "duration_seconds": actual_duration,
-        "target_duration_seconds": args.duration,
+        "target_duration_seconds": target_duration,
         "raw_duration_seconds": raw_duration,
         "tempo_factor": tempo,
         "languages": [{"code": item["key"], "name": item["label"], "voice": item["voice"]} for item in selected],
@@ -345,20 +369,21 @@ def main() -> None:
         encoding="utf-8"
     )
 
-    video = args.output / "SubForge-30-Minute-Multilingual-Test.mp4"
+    video_name = "SubForge-Quick-Multilingual-Test.mp4" if args.quick else "SubForge-30-Minute-Multilingual-Test.mp4"
+    video = args.output / video_name
     subprocess.run([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-f", "lavfi", "-i", "color=c=0x182334:s=640x360:r=1",
-        "-i", str(final_audio), "-t", str(args.duration), "-shortest",
+        "-i", str(final_audio), "-t", str(target_duration), "-shortest",
         "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage",
         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
         "-movflags", "+faststart", str(video)
     ], check=True)
     video_duration = probe_duration(video)
 
-    if not (args.duration - 1.0 <= actual_duration <= args.duration + 1.0):
+    if not (target_duration - 1.0 <= actual_duration <= target_duration + 1.0):
         raise SystemExit(f"Audio duration mismatch: {actual_duration:.3f}s")
-    if not (args.duration - 1.0 <= video_duration <= args.duration + 1.0):
+    if not (target_duration - 1.0 <= video_duration <= target_duration + 1.0):
         raise SystemExit(f"Video duration mismatch: {video_duration:.3f}s")
 
     details = [
@@ -371,7 +396,7 @@ def main() -> None:
         f"Speech clips: {len(clips)}",
         f"Reference words: {len(reference_path.read_text(encoding='utf-8').split())}",
         "Speech engine: eSpeak NG synthetic voices",
-        "Audio variations: normal, faster, quieter, and band-limited",
+        "Audio variations: one normal, quieter, or band-limited clip per language" if args.quick else "Audio variations: normal, faster, quieter, and band-limited",
     ]
     (args.output / "test-details.txt").write_text("\n".join(details) + "\n", encoding="utf-8")
     print("\n".join(details))
