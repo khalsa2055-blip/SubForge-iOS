@@ -224,7 +224,6 @@ struct MultilingualSmokeReport: Codable {
 func runMultilingualAuto(
     manifestURL: URL,
     outputDirectory: URL,
-    whisper: WhisperKit,
     modelCacheDirectory: URL,
     computeOptions: ModelComputeOptions,
     requestedModel: String
@@ -237,9 +236,6 @@ func runMultilingualAuto(
         ])
     }
 
-    // Create an independent transcriber for each input video, mirroring the app lifecycle.
-    var clipWhisper = whisper
-
     var languageMetrics: [LanguageSmokeMetric] = []
     var totalReferenceWords = 0
     var totalSubstitutions = 0
@@ -250,17 +246,17 @@ func runMultilingualAuto(
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
-    for (clipIndex, clip) in manifest.segments.enumerated() {
-        if clipIndex > 0 {
-            print("RESET TRANSCRIBER FOR INDEPENDENT VIDEO")
-            clipWhisper = try await WhisperKit(
-                model: requestedModel,
-                downloadBase: modelCacheDirectory,
-                tokenizerFolder: modelCacheDirectory,
-                computeOptions: computeOptions
-            )
-            try await clipWhisper.loadModels()
-        }
+    for clip in manifest.segments {
+        // Match the app's one-video-per-engine lifecycle and prevent timing state
+        // from one unrelated file from leaking into the next diagnostic sample.
+        print("LOAD FRESH TRANSCRIBER FOR \(clip.language)")
+        let clipWhisper = try await WhisperKit(
+            model: requestedModel,
+            downloadBase: modelCacheDirectory,
+            tokenizerFolder: modelCacheDirectory,
+            computeOptions: computeOptions
+        )
+        try await clipWhisper.loadModels()
 
         let usesLargeModel = clipWhisper.modelVariant == .largev3
         if usesLargeModel {
@@ -474,6 +470,18 @@ struct WhisperEval {
             audioEncoderCompute: .all,
             textDecoderCompute: .all
         )
+
+        if requestedMode == "multilingual_auto" {
+            try await runMultilingualAuto(
+                manifestURL: inputURL,
+                outputDirectory: outputDirectory,
+                modelCacheDirectory: cache,
+                computeOptions: computeOptions,
+                requestedModel: requestedModel
+            )
+            return
+        }
+
         let whisper = try await WhisperKit(
             model: requestedModel,
             downloadBase: cache,
@@ -504,18 +512,6 @@ struct WhisperEval {
             throw NSError(domain: "WhisperEval", code: 9, userInfo: [
                 NSLocalizedDescriptionKey: "The model tokenizer is missing or mis-mapping the <|translate|> special token; WhisperKit may fall back to transcription."
             ])
-        }
-
-        if requestedMode == "multilingual_auto" {
-            try await runMultilingualAuto(
-                manifestURL: inputURL,
-                outputDirectory: outputDirectory,
-                whisper: whisper,
-                modelCacheDirectory: cache,
-                computeOptions: computeOptions,
-                requestedModel: requestedModel
-            )
-            return
         }
 
         let modes = [
