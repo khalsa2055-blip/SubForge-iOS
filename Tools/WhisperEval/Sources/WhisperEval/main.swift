@@ -1,6 +1,12 @@
 import AVFoundation
+import Darwin
 import Foundation
 import WhisperKit
+
+func diagnostic(_ message: String) {
+    fputs(message + "\n", stdout)
+    fflush(stdout)
+}
 
 struct ModeMetrics: Codable {
     let mode: String
@@ -251,10 +257,20 @@ func runMultilingualAuto(
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
+    #if arch(arm64)
+    diagnostic("BENCHMARK ARCHITECTURE: arm64")
+    #elseif arch(x86_64)
+    diagnostic("BENCHMARK ARCHITECTURE: x86_64")
+    #else
+    diagnostic("BENCHMARK ARCHITECTURE: unknown")
+    #endif
+    diagnostic("MODEL CACHE DIRECTORY: \(modelCacheDirectory.path)")
+    diagnostic("MODEL CACHE EXISTS: \(FileManager.default.fileExists(atPath: modelCacheDirectory.path))")
+
     for clip in manifest.segments {
         // Match the app's one-video-per-engine lifecycle and prevent timing state
         // from one unrelated file from leaking into the next diagnostic sample.
-        print("LOAD FRESH TRANSCRIBER FOR \(clip.language)")
+        diagnostic("MODEL INIT START: \(clip.language)")
         let modelLoadStartedAt = Date()
         let clipWhisper = try await WhisperKit(
             model: requestedModel,
@@ -262,7 +278,10 @@ func runMultilingualAuto(
             tokenizerFolder: modelCacheDirectory,
             computeOptions: computeOptions
         )
+        diagnostic("MODEL INIT COMPLETE: \(clip.language)")
+        diagnostic("MODEL LOAD START: \(clip.language)")
         try await clipWhisper.loadModels()
+        diagnostic("MODEL LOAD COMPLETE: \(clip.language)")
         let modelLoadSeconds = Date().timeIntervalSince(modelLoadStartedAt)
 
         let usesLargeModel = clipWhisper.modelVariant == .largev3
@@ -301,8 +320,7 @@ func runMultilingualAuto(
             options.chunkingStrategy = .vad
         }
 
-        print("")
-        print("=== SOURCE LANGUAGE: \(clip.language) (\(clip.language_name)) ===")
+        diagnostic("TRANSCRIPTION START: \(clip.language)")
         let startedAt = Date()
         let results = try await clipWhisper.transcribe(
             audioPath: audioURL.path,
@@ -310,6 +328,7 @@ func runMultilingualAuto(
             decodeOptions: options
         )
         let elapsed = Date().timeIntervalSince(startedAt)
+        diagnostic("TRANSCRIPTION COMPLETE: \(clip.language) in \(String(format: "%.2f", elapsed)) seconds")
 
         let orderedSegments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
         let diagnostics = orderedSegments.map { segment -> SegmentDiagnostic in
@@ -391,13 +410,18 @@ func runMultilingualAuto(
             options: .atomic
         )
 
-        print("DETECTED: \(detected.joined(separator: ", "))")
-        print("DETECTED SOURCE LANGUAGE: \(detectedSource ? "yes" : "no")")
-        print("OUT-OF-RANGE TIMESTAMP SEGMENTS: \(outOfRangeSegmentCount)")
-        print(String(format: "RAW LAST SEGMENT END: %.2f seconds", rawLastEnd))
-        print(String(format: "COVERAGE: %.2f%%", coverage))
-        print(String(format: "WORD MATCH: %.2f%%", metric.wordMatchPercent))
-        print(String(format: "TRANSCRIPTION TIME: %.2f seconds", elapsed))
+        diagnostic("DETECTED \(clip.language): \(detected.joined(separator: ", "))")
+        diagnostic("DETECTED SOURCE LANGUAGE \(clip.language): \(detectedSource ? "yes" : "no")")
+        diagnostic("OUT-OF-RANGE TIMESTAMP SEGMENTS \(clip.language): \(outOfRangeSegmentCount)")
+        diagnostic(String(format: "RAW LAST SEGMENT END \(clip.language): %.2f seconds", rawLastEnd))
+        diagnostic(String(format: "COVERAGE \(clip.language): %.2f%%", coverage))
+        diagnostic(String(format: "WORD MATCH \(clip.language): %.2f%%", metric.wordMatchPercent))
+        diagnostic(String(format: "TRANSCRIPTION TIME \(clip.language): %.2f seconds", elapsed))
+
+        // Explicitly release Core ML components between independent language clips.
+        // This limits peak memory on hosted runners and mirrors the app's one-engine lifecycle.
+        await clipWhisper.unloadModels()
+        diagnostic("MODEL UNLOAD COMPLETE: \(clip.language)")
     }
 
     let totalErrors = totalSubstitutions + totalDeletions + totalInsertions
