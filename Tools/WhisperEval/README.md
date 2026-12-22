@@ -19,3 +19,7 @@ python3 generate_multilingual_fixture.py --output output --duration 1800  # opti
 swift run -c release WhisperEval output/SubForge-30-Minute-Multilingual-Test.mp4 output/reference.txt output/evaluation calibration large-v3_947MB
 python3 analyze_multilingual_metrics.py --manifest output/multilingual-manifest.json --segments output/evaluation/incremental_translate_auto-segment-diagnostics.json --model-metrics output/evaluation/incremental_translate_auto-metrics.json --output output/evaluation/per-language-metrics.json
 \`\`\`
+
+
+### Current independent-language smoke profile
+The automatic multilingual smoke test uses two sentences per available language in separate WAV files. It creates a fresh WhisperKit instance for each file, mirrors the app's short-video full-file + Large-v3 VAD path, trims leading/trailing synthetic silence, validates subtitle timestamps against each clip duration, and reports model-load and transcription time separately. Its results are synthetic-voice diagnostics only; real speaker and on-device iPhone tests are still required.
