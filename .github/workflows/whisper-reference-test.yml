@@ -1,7 +1,7 @@
 name: Whisper Ultra-Quick Multilingual Translation Smoke
 
 # Generate synthetic audio/video on Linux, then evaluate the exact iOS-bundled
-# WhisperKit model on macOS. This avoids building FFmpeg dependencies on Intel.
+# WhisperKit model on Apple Silicon macOS. Fixture tools stay on Linux.
 on:
   push:
     branches: [candidate/medium-model-accuracy]
@@ -53,7 +53,7 @@ jobs:
 
   compare:
     needs: prepare-fixture
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -75,18 +75,21 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
-          key: subforge-whisperkit-large-v3-947mb-macos15-v2
+          key: subforge-whisperkit-large-v3-947mb-macos15-arm64-v3
 
       - name: Smoke-test each source language independently with the app-equivalent translation path
         working-directory: Tools/WhisperEval
+        env:
+          SWIFT_BACKTRACE: enable=yes
         run: |
           set -euo pipefail
+          ulimit -c unlimited || true
           swift run -c release WhisperEval \
             ../../output/multilingual-manifest.json \
             ../../output/reference.txt \
             ../../output/evaluation \
             multilingual_auto \
-            large-v3_947MB
+            large-v3_947MB 2>&1 | tee ../../output/whisper-eval.log
 
       - name: Validate independent language detection and subtitle coverage
         run: |
