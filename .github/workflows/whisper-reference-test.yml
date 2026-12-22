@@ -1,7 +1,7 @@
 name: Whisper Ultra-Quick Multilingual Translation Smoke
 
-# Run a short all-language translation benchmark on the exact model bundled in the IPA.
-# A 30-minute stress run remains available manually when long-duration testing is needed.
+# Generate synthetic audio/video on Linux, then evaluate the exact iOS-bundled
+# WhisperKit model on macOS. This avoids building FFmpeg dependencies on Intel.
 on:
   push:
     branches: [candidate/medium-model-accuracy]
@@ -19,25 +19,16 @@ permissions:
   contents: read
 
 jobs:
-  compare:
-    runs-on: macos-15-intel
-    timeout-minutes: 50
+  prepare-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show toolchain
+      - name: Install fixture tools
         run: |
-          xcodebuild -version
-          swift --version
-
-      - name: Install FFmpeg and multilingual speech synthesizer
-        run: brew install ffmpeg espeak-ng
-
-      - name: Cache WhisperKit shipped iOS Large-v3 model
-        uses: actions/cache@v4
-        with:
-          path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
-          key: subforge-whisperkit-large-v3-947mb-macos15-v1
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
 
       - name: Generate ultra-quick multilingual video and ground truth
         run: |
@@ -50,6 +41,41 @@ jobs:
           test -s output/reference.wav
           test -s output/reference.txt
           test -s output/multilingual-manifest.json
+          test -s output/test-details.txt
+
+      - name: Upload multilingual fixture for macOS evaluation
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-ultra-quick-multilingual-fixture
+          path: output/**
+          if-no-files-found: error
+          retention-days: 3
+
+  compare:
+    needs: prepare-fixture
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download multilingual fixture
+        uses: actions/download-artifact@v4
+        with:
+          name: subforge-ultra-quick-multilingual-fixture
+          path: output
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          test -s output/reference.wav
+          test -s output/multilingual-manifest.json
+
+      - name: Cache WhisperKit shipped iOS Large-v3 model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
+          key: subforge-whisperkit-large-v3-947mb-macos15-v2
 
       - name: Smoke-test each source language independently with the app-equivalent translation path
         working-directory: Tools/WhisperEval
@@ -102,18 +128,11 @@ jobs:
               raise SystemExit("Multilingual smoke checks failed: " + "; ".join(failures))
           PY
 
-      - name: Upload ultra-quick multilingual smoke video, ground truth, transcript, and metrics
+      - name: Upload multilingual smoke results and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: subforge-ultra-quick-multilingual-smoke
-          path: |
-            output/SubForge-Ultra-Quick-Multilingual-Test.mp4
-            output/reference.wav
-            output/reference.txt
-            output/multilingual-manifest.json
-            output/test-details.txt
-            output/evaluation/**
-            output/tts-source/**
+          path: output/**
           if-no-files-found: warn
           retention-days: 30
