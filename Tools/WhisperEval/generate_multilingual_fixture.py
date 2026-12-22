@@ -349,6 +349,7 @@ def main() -> None:
             "start_seconds": round(float(clip["source_start"]) * scale, 4),
             "end_seconds": round(float(clip["source_end"]) * scale, 4),
             "english_reference": clip["english_reference"],
+            "audio_file": Path(clip["path"]).relative_to(args.output).as_posix(),
         })
         reference_parts.append(str(clip["english_reference"]))
 
