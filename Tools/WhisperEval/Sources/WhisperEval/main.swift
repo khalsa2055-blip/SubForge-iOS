@@ -333,6 +333,7 @@ func runMultilingualAuto(
         let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
         let errors = counts.substitutions + counts.deletions + counts.insertions
         let wordErrorRate = 100.0 * Double(errors) / Double(max(1, referenceWords.count))
+        let totalProcessingSeconds = modelLoadSeconds + elapsed
         let rawLastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
         let inRangeSegments = orderedSegments.filter {
             Double($0.start) >= -0.25 &&
@@ -378,7 +379,6 @@ func runMultilingualAuto(
         totalAudioDuration += audioDuration
         totalModelLoad += modelLoadSeconds
         totalTranscription += elapsed
-        let totalProcessingSeconds = modelLoadSeconds + elapsed
 
         let safeCode = clip.language.filter { $0.isLetter || $0.isNumber }
         try hypothesis.write(
