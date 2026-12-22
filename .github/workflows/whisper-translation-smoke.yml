@@ -1,11 +1,8 @@
 name: Whisper Source-Language Translation Smoke Test
 
 on:
-  push:
-    branches: [main, candidate/medium-model-accuracy]
-    paths:
-      - 'Tools/WhisperEval/Sources/WhisperEval/main.swift'
-      - '.github/workflows/whisper-translation-smoke.yml'
+  # Retained for deliberate manual A/B diagnostics only.
+  # The per-language multilingual workflow is the automatic regression test.
   workflow_dispatch:
 
 permissions:
