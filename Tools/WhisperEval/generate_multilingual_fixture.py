@@ -284,8 +284,13 @@ def main() -> None:
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                 "-i", str(raw_path)
             ]
-            if filters:
-                command.extend(["-af", ",".join(filters)])
+            # Remove only leading/trailing synthetic silence so subtitle coverage is
+            # measured against spoken audio rather than TTS encoder padding.
+            filters.append(
+                "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-50dB:"
+                "stop_periods=1:stop_duration=0.10:stop_threshold=-50dB"
+            )
+            command.extend(["-af", ",".join(filters)])
             command.extend([
                 "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
                 str(normalized_path)
