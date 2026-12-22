@@ -27,6 +27,12 @@ jobs:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
           key: subforge-whisperkit-large-v3-626mb-macos15-v1
 
+      - name: Cache non-Turbo multilingual Large-v3 model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
+          key: subforge-whisperkit-large-v3-947mb-macos15-v1
+
       - name: Generate a 40-second Spanish translation fixture
         run: |
           set -euo pipefail
@@ -55,6 +61,18 @@ jobs:
             large-v3-v20240930_626MB \
             es
 
+      - name: Compare full non-Turbo Large-v3 translation on the same Spanish sample
+        working-directory: Tools/WhisperEval
+        run: |
+          set -euo pipefail
+          swift run -c release WhisperEval \
+            ../../output/spanish-source.wav \
+            ../../output/spanish-reference.txt \
+            ../../output/full-large-v3-results \
+            fixed_language \
+            large-v3_947MB \
+            es
+
       - name: Upload language-translation diagnostic
         if: always()
         uses: actions/upload-artifact@v4
@@ -64,5 +82,6 @@ jobs:
             output/spanish-source.wav
             output/spanish-reference.txt
             output/tokenizer-check/**
+            output/full-large-v3-results/**
           if-no-files-found: warn
           retention-days: 30
