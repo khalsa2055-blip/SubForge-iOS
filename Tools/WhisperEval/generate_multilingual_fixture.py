@@ -231,9 +231,9 @@ def main() -> None:
         )
 
     if args.quick:
-        quick_reference = first_sentences(ENGLISH_REFERENCE, 1)
+        quick_reference = first_sentences(ENGLISH_REFERENCE, 2)
         for item in selected:
-            item["source"] = first_sentences(item["source"], 1)
+            item["source"] = first_sentences(item["source"], 2)
             item["english_reference"] = quick_reference
 
     silence = args.output / "silence.wav"
