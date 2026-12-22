@@ -21,7 +21,7 @@ permissions:
 jobs:
   compare:
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -85,8 +85,11 @@ jobs:
                   f"{row['languageName']} ({row['sourceLanguage']}): "
                   f"detected={row['detectedLanguages']}, "
                   f"coverage={row['subtitleCoveragePercent']:.2f}%, "
-                  f"word match={row['wordMatchPercent']:.2f}%"
+                  f"word match={row['wordMatchPercent']:.2f}%, "
+                  f"out-of-range timestamps={row['timestampOutOfRangeSegments']}"
               )
+              if row["timestampOutOfRangeSegments"] > 0:
+                  failures.append(f"{row['sourceLanguage']}: timestamps outside source clip")
               if not row["detectedSourceLanguage"]:
                   failures.append(f"{row['sourceLanguage']}: source language not detected")
               if row["subtitleCoveragePercent"] < 90:
