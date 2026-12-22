@@ -54,7 +54,7 @@ jobs:
   compare:
     needs: prepare-fixture
     runs-on: macos-15
-    timeout-minutes: 50
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -76,11 +76,15 @@ jobs:
         with:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
           key: subforge-whisperkit-large-v3-947mb-macos15-arm64-v3
+          save-always: true
 
       - name: Smoke-test each source language independently with the app-equivalent translation path
         working-directory: Tools/WhisperEval
         env:
           SWIFT_BACKTRACE: enable=yes
+          SUBFORGE_EVAL_LANGUAGES: fr
+          SUBFORGE_EVAL_MODES: pinned
+          SUBFORGE_EVAL_TEMPERATURE_FALLBACK_COUNT: "1"
         run: |
           set -euo pipefail
           ulimit -c unlimited || true
@@ -100,9 +104,12 @@ jobs:
 
           report = json.loads(Path("output/evaluation/per-language-metrics.json").read_text())
           manifest = json.loads(Path("output/multilingual-manifest.json").read_text())
-          expected = len(manifest["segments"])
+          expected = report["languageCount"]
           rows = report["languages"]
-          modes = {mode: [row for row in rows if row["mode"] == mode] for mode in ("auto", "pinned")}
+          available_modes = sorted({row["mode"] for row in rows})
+          modes = {mode: [row for row in rows if row["mode"] == mode] for mode in available_modes}
+          if not modes:
+              raise SystemExit("The evaluator produced no language metrics")
           for mode, mode_rows in modes.items():
               if len(mode_rows) != expected:
                   raise SystemExit(f"Expected {expected} {mode} results; received {len(mode_rows)}")

@@ -262,11 +262,28 @@ func runMultilingualAuto(
 ) async throws {
     let manifestData = try Data(contentsOf: manifestURL)
     let manifest = try JSONDecoder().decode(MultilingualFixtureManifest.self, from: manifestData)
-    guard !manifest.segments.isEmpty else {
+    let environment = ProcessInfo.processInfo.environment
+    let requestedLanguages = Set((environment["SUBFORGE_EVAL_LANGUAGES"] ?? "")
+        .split(separator: ",")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        .filter { !$0.isEmpty })
+    let selectedClips = manifest.segments.filter {
+        requestedLanguages.isEmpty || requestedLanguages.contains($0.language.lowercased())
+    }
+    let selectedModes = (environment["SUBFORGE_EVAL_MODES"] ?? "auto,pinned")
+        .split(separator: ",")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        .filter { $0 == "auto" || $0 == "pinned" }
+    let fallbackCount = min(5, max(0, Int(environment["SUBFORGE_EVAL_TEMPERATURE_FALLBACK_COUNT"] ?? "") ?? 5))
+    guard !selectedClips.isEmpty, !selectedModes.isEmpty else {
         throw NSError(domain: "WhisperEval", code: 11, userInfo: [
-            NSLocalizedDescriptionKey: "The multilingual fixture contains no independent language clips."
+            NSLocalizedDescriptionKey: "No selected language clips or evaluation modes were provided."
         ])
     }
+
+    diagnostic("EVALUATION LANGUAGES: " + selectedClips.map(\.language).joined(separator: ", "))
+    diagnostic("EVALUATION MODES: " + selectedModes.joined(separator: ", "))
+    diagnostic("TEMPERATURE FALLBACK COUNT: \(fallbackCount)")
 
     var languageMetrics: [LanguageSmokeMetric] = []
     var totalAudioDuration = 0.0
@@ -286,7 +303,7 @@ func runMultilingualAuto(
     diagnostic("MODEL CACHE DIRECTORY: \(modelCacheDirectory.path)")
     diagnostic("MODEL CACHE EXISTS: \(FileManager.default.fileExists(atPath: modelCacheDirectory.path))")
 
-    for clip in manifest.segments {
+    for clip in selectedClips {
         // Keep one loaded engine for the two A/B passes on this clip, then release it
         // before moving to the next independent source language.
         diagnostic("MODEL INIT START: \(clip.language)")
@@ -326,14 +343,14 @@ func runMultilingualAuto(
         totalAudioDuration += audioDuration
         let expectedCode = clip.language == "jp" ? "ja" : clip.language
 
-        for mode in ["auto", "pinned"] {
+        for mode in selectedModes {
             let isPinned = mode == "pinned"
             let modeLabel = isPinned ? "PINNED" : "AUTO"
             diagnostic("TRANSCRIPTION START \(modeLabel): \(clip.language)")
             var options = DecodingOptions(
                 task: .translate,
                 language: isPinned ? expectedCode : nil,
-                temperatureFallbackCount: 5,
+                temperatureFallbackCount: fallbackCount,
                 detectLanguage: !isPinned,
                 skipSpecialTokens: true,
                 suppressBlank: true,
@@ -456,15 +473,15 @@ func runMultilingualAuto(
     let report = MultilingualSmokeReport(
         model: requestedModel,
         task: "translate",
-        languageCount: manifest.segments.count,
-        evaluationPasses: 2,
+        languageCount: selectedClips.count,
+        evaluationPasses: selectedModes.count,
         totalAudioDurationSeconds: totalAudioDuration,
         totalModelLoadSeconds: totalModelLoad,
         autoTranscriptionSeconds: autoTranscription,
         pinnedTranscriptionSeconds: pinnedTranscription,
         totalTranscriptionSeconds: totalTranscription,
         totalProcessingSeconds: totalProcessing,
-        aggregateRealTimeFactor: totalProcessing / max(totalAudioDuration * 2.0, 0.001),
+        aggregateRealTimeFactor: totalProcessing / max(totalAudioDuration * Double(selectedModes.count), 0.001),
         overall: autoOverall,
         pinnedOverall: pinnedOverall,
         languages: languageMetrics
@@ -474,7 +491,7 @@ func runMultilingualAuto(
         options: .atomic
     )
     diagnostic("MULTILINGUAL AUTO VS PINNED COMPLETE")
-    diagnostic("LANGUAGE CLIPS: \(manifest.segments.count)")
+    diagnostic("LANGUAGE CLIPS: \(selectedClips.count)")
     diagnostic(String(format: "AUTO OVERALL WORD MATCH: %.2f%%", autoOverall.wordMatchPercent))
     diagnostic(String(format: "PINNED OVERALL WORD MATCH: %.2f%%", pinnedOverall.wordMatchPercent))
     diagnostic(String(format: "TOTAL MODEL LOAD: %.2f seconds", report.totalModelLoadSeconds))
