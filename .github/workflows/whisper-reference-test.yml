@@ -91,7 +91,7 @@ jobs:
             multilingual_auto \
             large-v3_947MB 2>&1 | tee ../../output/whisper-eval.log
 
-      - name: Validate independent language detection and subtitle coverage
+      - name: Validate automatic versus pinned-language translation
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -102,33 +102,43 @@ jobs:
           manifest = json.loads(Path("output/multilingual-manifest.json").read_text())
           expected = len(manifest["segments"])
           rows = report["languages"]
-          if len(rows) != expected or len(rows) < 5:
-              raise SystemExit(f"Expected {expected} independent language results; received {len(rows)}")
+          modes = {mode: [row for row in rows if row["mode"] == mode] for mode in ("auto", "pinned")}
+          for mode, mode_rows in modes.items():
+              if len(mode_rows) != expected:
+                  raise SystemExit(f"Expected {expected} {mode} results; received {len(mode_rows)}")
+
           print(f"MODEL: {report['model']}")
           print(f"LANGUAGE CLIPS: {report['languageCount']}")
-          print(f"OVERALL WORD MATCH: {report['overall']['wordMatchPercent']}%")
+          print(f"AUTO OVERALL WORD MATCH: {report['overall']['wordMatchPercent']}%")
+          print(f"PINNED OVERALL WORD MATCH: {report['pinnedOverall']['wordMatchPercent']}%")
           print(f"TOTAL MODEL LOAD: {report['totalModelLoadSeconds']:.2f} seconds")
+          print(f"AUTO TRANSCRIPTION: {report['autoTranscriptionSeconds']:.2f} seconds")
+          print(f"PINNED TRANSCRIPTION: {report['pinnedTranscriptionSeconds']:.2f} seconds")
           print(f"TOTAL END-TO-END TIME: {report['totalProcessingSeconds']:.2f} seconds")
           print(f"AGGREGATE REAL-TIME FACTOR: {report['aggregateRealTimeFactor']:.2f}x")
+
           failures = []
-          for row in rows:
-              print(
-                  f"{row['languageName']} ({row['sourceLanguage']}): "
-                  f"detected={row['detectedLanguages']}, "
-                  f"coverage={row['subtitleCoveragePercent']:.2f}%, "
-                  f"word match={row['wordMatchPercent']:.2f}%, "
-                  f"out-of-range timestamps={row['timestampOutOfRangeSegments']}"
-              )
-              if row["timestampOutOfRangeSegments"] > 0:
-                  failures.append(f"{row['sourceLanguage']}: timestamps outside source clip")
-              if not row["detectedSourceLanguage"]:
-                  failures.append(f"{row['sourceLanguage']}: source language not detected")
-              if row["subtitleCoveragePercent"] < 90:
-                  failures.append(
-                      f"{row['sourceLanguage']}: coverage {row['subtitleCoveragePercent']:.2f}% < 90%"
+          for mode, mode_rows in modes.items():
+              print(f"--- {mode.upper()} ---")
+              for row in mode_rows:
+                  print(
+                      f"{row['languageName']} ({row['sourceLanguage']}): "
+                      f"reported={row['detectedLanguages']}, "
+                      f"coverage={row['subtitleCoveragePercent']:.2f}%, "
+                      f"word match={row['wordMatchPercent']:.2f}%, "
+                      f"out-of-range timestamps={row['timestampOutOfRangeSegments']}"
                   )
+                  if row["timestampOutOfRangeSegments"] > 0:
+                      failures.append(f"{mode}/{row['sourceLanguage']}: timestamps outside source clip")
+                  if mode == "auto" and not row["detectedSourceLanguage"]:
+                      failures.append(f"{row['sourceLanguage']}: automatic source-language detection failed")
+                  if row["subtitleCoveragePercent"] < 90:
+                      failures.append(
+                          f"{mode}/{row['sourceLanguage']}: coverage {row['subtitleCoveragePercent']:.2f}% < 90%"
+                      )
+
           if failures:
-              raise SystemExit("Multilingual smoke checks failed: " + "; ".join(failures))
+              raise SystemExit("Multilingual quality checks failed: " + "; ".join(failures))
           PY
 
       - name: Upload multilingual smoke results and diagnostics
