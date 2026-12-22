@@ -1,41 +1,41 @@
 import XCTest
 
 final class WhisperModelCacheTests: XCTestCase {
-    func testPrefersQuantizedLargeV3WhenTheDeviceSupportsIt() {
-        let modelID = "openai_whisper-large-v3-v20240930_626MB"
+    func testPrefersNonTurboLargeV3WhenTheDeviceSupportsIt() {
+        let modelID = "openai_whisper-large-v3_947MB"
         XCTAssertEqual(
             WhisperModelCache.preferredVariant(
                 deviceIdentifier: "iPhone16,1",
                 supportedModels: ["openai_whisper-base", modelID],
                 preferredModelID: modelID,
-                preferredVariant: "large-v3-v20240930_626MB",
+                preferredVariant: "large-v3_947MB",
                 fallbackVariant: "base"
             ),
-            "large-v3-v20240930_626MB"
+            "large-v3_947MB"
         )
     }
 
-    func testUsesBaseOnDevicesThatDoNotSupportQuantizedLargeV3() {
+    func testUsesBaseOnDevicesThatDoNotSupportNonTurboLargeV3() {
         XCTAssertEqual(
             WhisperModelCache.preferredVariant(
                 deviceIdentifier: "iPhone13,2",
                 supportedModels: ["openai_whisper-tiny", "openai_whisper-base", "openai_whisper-small"],
-                preferredModelID: "openai_whisper-large-v3-v20240930_626MB",
-                preferredVariant: "large-v3-v20240930_626MB",
+                preferredModelID: "openai_whisper-large-v3_947MB",
+                preferredVariant: "large-v3_947MB",
                 fallbackVariant: "base"
             ),
             "base"
         )
     }
 
-    func testUsesBaseForUnknownDeviceEvenWhenFallbackListContainsLargeModels() {
-        let modelID = "openai_whisper-large-v3-v20240930_626MB"
+    func testUsesBaseForUnknownDeviceEvenWhenFallbackListContainsNonTurboLargeV3() {
+        let modelID = "openai_whisper-large-v3_947MB"
         XCTAssertEqual(
             WhisperModelCache.preferredVariant(
                 deviceIdentifier: "iPhone20,1",
                 supportedModels: [modelID, "openai_whisper-base"],
                 preferredModelID: modelID,
-                preferredVariant: "large-v3-v20240930_626MB",
+                preferredVariant: "large-v3_947MB",
                 fallbackVariant: "base"
             ),
             "base"
@@ -76,9 +76,9 @@ final class WhisperModelCacheTests: XCTestCase {
 
 
     func testMatchesExactOfflineLargeV3Folder() {
-        let path = "/Applications/SubForge.app/Models/openai_whisper-large-v3-v20240930_626MB"
+        let path = "/Applications/SubForge.app/Models/openai_whisper-large-v3_947MB"
         XCTAssertEqual(
-            WhisperModelCache.path(matching: path, variant: "large-v3-v20240930_626MB"),
+            WhisperModelCache.path(matching: path, variant: "large-v3_947MB"),
             path
         )
     }

@@ -155,14 +155,14 @@ final class SubtitleViewModel: ObservableObject {
                 // Select from WhisperKit's device-specific offline support table before
                 // loading weights. Older iPhones go straight to multilingual base instead
                 // of trying to allocate a large Core ML model that they cannot support.
-                let quantizedLargeModelID = "openai_whisper-large-v3-v20240930_626MB"
+                let translationLargeModelID = "openai_whisper-large-v3_947MB"
                 let deviceIdentifier = WhisperKit.deviceName()
                 let supportedModels = WhisperKit.recommendedModels().supported
                 let selectedVariant = WhisperModelCache.preferredVariant(
                     deviceIdentifier: deviceIdentifier,
                     supportedModels: supportedModels,
-                    preferredModelID: quantizedLargeModelID,
-                    preferredVariant: "large-v3-v20240930_626MB",
+                    preferredModelID: translationLargeModelID,
+                    preferredVariant: "large-v3_947MB",
                     fallbackVariant: "base"
                 )
                 let primaryModelFolder = offlineModelDirectory(

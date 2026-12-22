@@ -31,7 +31,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/offline-models
-          key: subforge-offline-whisper-models-v1-626mb-base
+          key: subforge-offline-whisper-models-v2-large-v3-947mb-base
 
       - name: Install model download tool in an isolated environment
         run: |
@@ -45,13 +45,13 @@ jobs:
           set -euo pipefail
           mkdir -p build/offline-models
 
-          LARGE_MODEL="build/offline-models/openai_whisper-large-v3-v20240930_626MB"
+          LARGE_MODEL="build/offline-models/openai_whisper-large-v3_947MB"
           BASE_MODEL="build/offline-models/openai_whisper-base"
 
           if [[ ! -d "$LARGE_MODEL/AudioEncoder.mlmodelc" ]]; then
             hf download argmaxinc/whisperkit-coreml \
-              openai_whisper-large-v3-v20240930_626MB/ \
-              --revision b58713ce1a440dbe3a4d8478becf921930c140e9 \
+              openai_whisper-large-v3_947MB/ \
+              --revision 07d0e82cc69d752399786c96849affe3a23b477a \
               --local-dir build/offline-models
           fi
 
@@ -120,17 +120,17 @@ jobs:
 
           mkdir -p "$APP_PATH/Models"
           ditto \
-            build/offline-models/openai_whisper-large-v3-v20240930_626MB \
-            "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB"
+            build/offline-models/openai_whisper-large-v3_947MB \
+            "$APP_PATH/Models/openai_whisper-large-v3_947MB"
           ditto \
             build/offline-models/openai_whisper-base \
             "$APP_PATH/Models/openai_whisper-base"
 
-          test -s "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/tokenizer.json"
+          test -s "$APP_PATH/Models/openai_whisper-large-v3_947MB/tokenizer.json"
           test -s "$APP_PATH/Models/openai_whisper-base/tokenizer.json"
-          test -d "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/AudioEncoder.mlmodelc"
-          test -d "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/TextDecoder.mlmodelc"
-          test -d "$APP_PATH/Models/openai_whisper-large-v3-v20240930_626MB/MelSpectrogram.mlmodelc"
+          test -d "$APP_PATH/Models/openai_whisper-large-v3_947MB/AudioEncoder.mlmodelc"
+          test -d "$APP_PATH/Models/openai_whisper-large-v3_947MB/TextDecoder.mlmodelc"
+          test -d "$APP_PATH/Models/openai_whisper-large-v3_947MB/MelSpectrogram.mlmodelc"
           test -d "$APP_PATH/Models/openai_whisper-base/AudioEncoder.mlmodelc"
           test -d "$APP_PATH/Models/openai_whisper-base/TextDecoder.mlmodelc"
           test -d "$APP_PATH/Models/openai_whisper-base/MelSpectrogram.mlmodelc"
@@ -147,8 +147,8 @@ jobs:
 
           # Verify the actual IPA archive, not just the pre-package app directory.
           unzip -Z1 build/SubForge-offline.ipa > build/ipa-contents.txt
-          grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3-v20240930_626MB/tokenizer.json" build/ipa-contents.txt
-          grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3-v20240930_626MB/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3_947MB/tokenizer.json" build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3_947MB/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
           grep -Fq "Payload/SubForge.app/Models/openai_whisper-base/tokenizer.json" build/ipa-contents.txt
           grep -Fq "Payload/SubForge.app/Models/openai_whisper-base/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
           ls -lh build/SubForge-offline.ipa

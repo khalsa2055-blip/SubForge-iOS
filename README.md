@@ -6,15 +6,15 @@ SubForge is an offline-first iPhone app that creates English SRT subtitles from 
 
 1. Select a video using the iOS Files picker.
 2. Extract its audio locally with AVFoundation.
-3. Download a WhisperKit speech model on first use.
+3. Load a multilingual WhisperKit model bundled inside the offline IPA.
 4. Detect the spoken language and translate speech into English on-device.
 5. Export timestamped subtitle segments as an SRT file.
 
-No video or audio is uploaded. The first model download needs internet access; after the model is stored locally, transcription can run offline.
+No video or audio is uploaded. The offline IPA contains the non-Turbo multilingual Large-v3 model for supported iPhones plus a multilingual Base fallback for older or unrecognized devices. Model loading and transcription stay on the iPhone and need no first-launch download.
 
 ## Long videos
 
-Audio is read incrementally in bounded-memory chunks to reduce peak memory use on long videos. Processing time and the practical maximum duration depend on the iPhone model, free storage, and available memory.
+Audio is read incrementally in bounded-memory chunks to reduce peak memory use on long videos. Large-v3 is selected only when WhisperKit reports it as supported; older or unrecognized iPhones use the bundled Base model. Processing time and the practical maximum duration depend on the iPhone model, free storage, and available memory.
 
 ## Build
 

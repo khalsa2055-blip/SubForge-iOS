@@ -26,8 +26,8 @@ jobs:
       - name: Cache WhisperKit shipped iOS Large-v3 model
         uses: actions/cache@v4
         with:
-          path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
-          key: subforge-whisperkit-large-v3-626mb-macos15-v1
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
+          key: subforge-whisperkit-large-v3-947mb-macos15-v2
 
       - name: Generate exact 30-minute multilingual video and ground truth
         run: |
@@ -50,7 +50,7 @@ jobs:
             ../../output/reference.txt \
             ../../output/evaluation \
             calibration \
-            large-v3-v20240930_626MB
+            large-v3_947MB
 
       - name: Calculate per-language accuracy and verify long-audio coverage
         run: |
