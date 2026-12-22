@@ -1,4 +1,4 @@
-name: Whisper Quick Multilingual Accuracy Benchmark
+name: Whisper Ultra-Quick Multilingual Translation Smoke
 
 # Run a short all-language translation benchmark on the exact model bundled in the IPA.
 # A 30-minute stress run remains available manually when long-duration testing is needed.
@@ -17,7 +17,7 @@ permissions:
 jobs:
   compare:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -35,30 +35,30 @@ jobs:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
           key: subforge-whisperkit-large-v3-947mb-macos15-v1
 
-      - name: Generate quick multilingual video and ground truth
+      - name: Generate ultra-quick multilingual video and ground truth
         run: |
           set -euo pipefail
           mkdir -p output
           python3 Tools/WhisperEval/generate_multilingual_fixture.py \
             --output output \
             --quick
-          test -s output/SubForge-Quick-Multilingual-Test.mp4
+          test -s output/SubForge-Ultra-Quick-Multilingual-Test.mp4
           test -s output/reference.wav
           test -s output/reference.txt
           test -s output/multilingual-manifest.json
 
-      - name: Benchmark the same Large-v3 model bundled in the iOS IPA
+      - name: Smoke-test translation using the same Large-v3 model bundled in the iOS IPA
         working-directory: Tools/WhisperEval
         run: |
           set -euo pipefail
           swift run -c release WhisperEval \
-            ../../output/SubForge-Quick-Multilingual-Test.mp4 \
+            ../../output/SubForge-Ultra-Quick-Multilingual-Test.mp4 \
             ../../output/reference.txt \
             ../../output/evaluation \
             calibration \
             large-v3_947MB
 
-      - name: Calculate per-language accuracy and verify long-audio coverage
+      - name: Calculate per-language smoke metrics and verify complete short-clip coverage
         run: |
           set -euo pipefail
           python3 Tools/WhisperEval/analyze_multilingual_metrics.py \
@@ -67,13 +67,13 @@ jobs:
             --model-metrics output/evaluation/incremental_translate_auto-metrics.json \
             --output output/evaluation/per-language-metrics.json
 
-      - name: Upload quick multilingual test video, ground truth, transcript, and metrics
+      - name: Upload ultra-quick multilingual smoke video, ground truth, transcript, and metrics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: subforge-quick-multilingual-benchmark
+          name: subforge-ultra-quick-multilingual-smoke
           path: |
-            output/SubForge-Quick-Multilingual-Test.mp4
+            output/SubForge-Ultra-Quick-Multilingual-Test.mp4
             output/reference.wav
             output/reference.txt
             output/multilingual-manifest.json

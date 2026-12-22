@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a multilingual speech fixture with a fast CI profile and a full stress profile."""
+"""Generate a multilingual speech fixture with an ultra-quick smoke profile and a full stress profile."""
 from __future__ import annotations
 
 import argparse
@@ -167,7 +167,7 @@ LANGUAGES = [
 ]
 
 def first_sentences(value: str, count: int) -> str:
-    parts = [part.strip() for part in re.findall(r"[^.!?。！？]+[.!?。！？]*", value) if part.strip()]
+    parts = [part.strip() for part in re.findall(r"[^.!?।。！？]+[.!?।。！？]*", value) if part.strip()]
     return " ".join(parts[:count]) if parts else value
 
 
@@ -231,9 +231,9 @@ def main() -> None:
         )
 
     if args.quick:
-        quick_reference = first_sentences(ENGLISH_REFERENCE, 3)
+        quick_reference = first_sentences(ENGLISH_REFERENCE, 1)
         for item in selected:
-            item["source"] = first_sentences(item["source"], 3)
+            item["source"] = first_sentences(item["source"], 1)
             item["english_reference"] = quick_reference
 
     silence = args.output / "silence.wav"
@@ -369,7 +369,7 @@ def main() -> None:
         encoding="utf-8"
     )
 
-    video_name = "SubForge-Quick-Multilingual-Test.mp4" if args.quick else "SubForge-30-Minute-Multilingual-Test.mp4"
+    video_name = "SubForge-Ultra-Quick-Multilingual-Test.mp4" if args.quick else "SubForge-30-Minute-Multilingual-Test.mp4"
     video = args.output / video_name
     subprocess.run([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",

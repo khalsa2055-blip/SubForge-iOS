@@ -7,6 +7,10 @@ on:
       - '.github/workflows/whisper-reference-test.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'project.yml'
   workflow_dispatch:
 
 permissions:
