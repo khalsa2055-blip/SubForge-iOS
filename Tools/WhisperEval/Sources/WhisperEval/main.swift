@@ -516,7 +516,7 @@ struct WhisperEval {
     static func main() async throws {
         guard (4...7).contains(CommandLine.arguments.count) else {
             throw NSError(domain: "WhisperEval", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|fixed_language|all] [model] [source-language]"
+                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|fixed_language|fixed_english|all] [model] [source-language]"
             ])
         }
 
@@ -545,12 +545,8 @@ struct WhisperEval {
             .appendingPathComponent(" .cache".trimmingCharacters(in: .whitespaces) + "/whisperkit-\(requestedModel)", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
 
-        print("Loading WhisperKit model \(requestedModel) with all available Core ML compute units…")
-        let computeOptions = ModelComputeOptions(
-            melCompute: .all,
-            audioEncoderCompute: .all,
-            textDecoderCompute: .all
-        )
+        print("Loading WhisperKit model \(requestedModel) with hardware-aware compute defaults…")
+        let computeOptions = ModelComputeOptions()
 
         if requestedMode == "multilingual_auto" {
             try await runMultilingualAuto(
@@ -633,9 +629,19 @@ struct WhisperEval {
             chunkDurationSeconds: audioDuration <= 300 ? nil : 30,
             maxBufferedChunks: audioDuration <= 300 ? 0 : 4
         )
+        let fixedEnglishMode = TestMode(
+            name: "fixed_english_transcribe",
+            task: .transcribe,
+            language: "en",
+            detectLanguage: false,
+            chunkDurationSeconds: audioDuration <= 300 ? nil : 30,
+            maxBufferedChunks: audioDuration <= 300 ? 0 : 4
+        )
         let selectedModes = requestedMode == "fixed_language"
             ? [fixedLanguageMode]
-            : modes.filter {
+            : requestedMode == "fixed_english"
+                ? [fixedEnglishMode]
+                : modes.filter {
                 requestedMode == "all" ||
                 (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
                 $0.name == requestedMode
@@ -653,10 +659,11 @@ struct WhisperEval {
             var options = DecodingOptions(
                 task: mode.task,
                 language: mode.language,
-                temperatureFallbackCount: 5,
+                temperatureFallbackCount: mode.task == .transcribe ? 1 : 5,
                 detectLanguage: mode.detectLanguage,
                 skipSpecialTokens: true,
                 suppressBlank: true,
+                suppressTokens: [],
                 compressionRatioThreshold: 2.4,
                 logProbThreshold: -1.0,
                 noSpeechThreshold: 0.6
