@@ -28,11 +28,11 @@ jobs:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
           key: subforge-whisperkit-large-v3-626mb-macos15-v1
 
-      - name: Cache compact non-Turbo Large-v3 model
+      - name: Cache iPhone-supported non-Turbo Large-v3 626MB model
         uses: actions/cache@v4
         with:
-          path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_547MB
-          key: subforge-whisperkit-large-v3-547mb-macos15-v1
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
+          key: subforge-whisperkit-large-v3-626mb-macos15-v1
 
       - name: Cache full non-Turbo multilingual Large-v3 model
         uses: actions/cache@v4
@@ -92,16 +92,16 @@ jobs:
             large-v3_947MB \
             en
 
-      - name: Compare compact non-Turbo Large-v3 547MB on Spanish
+      - name: Compare compact non-Turbo Large-v3 626MB on Spanish
         working-directory: Tools/WhisperEval
         run: |
           set -euo pipefail
           swift run -c release WhisperEval \
             ../../output/spanish-source.wav \
             ../../output/spanish-reference.txt \
-            ../../output/compact-large-v3-547mb-results \
+            ../../output/compact-large-v3-626mb-results \
             fixed_language \
-            large-v3-v20240930_547MB \
+            large-v3-v20240930_626MB \
             es
 
       - name: Compare full non-Turbo Large-v3 on Spanish
@@ -128,7 +128,7 @@ jobs:
             output/spanish-reference.txt
             output/tokenizer-check/**
             output/full-large-v3-english-results/**
-            output/compact-large-v3-547mb-results/**
+            output/compact-large-v3-626mb-results/**
             output/full-large-v3-spanish-results/**
           if-no-files-found: warn
           retention-days: 30
