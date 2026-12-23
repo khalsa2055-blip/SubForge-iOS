@@ -1,17 +1,15 @@
 # Multilingual and long-audio stress test
 
-The app's automated SRT formatter tests include a 30-minute timeline case with 1,200 timed cues. It checks that all entries remain inside the media duration, preserve order, and do not overlap after normalization.
+The automated SRT formatter suite includes a 30-minute timeline case with 1,200 timed cues. It verifies that all entries remain inside the media duration, preserve order, and do not overlap after normalization.
 
-A separate local test asset was generated for device-level recognition checks:
+The GitHub Actions workflow "Whisper 30-Minute Multilingual Accuracy Benchmark" generates a full 30-minute MP4 and ground-truth transcript. It uses the available eSpeak NG voices for English, Spanish, French, German, Italian, Hindi, Arabic, and Japanese (at least five languages, including English, are required). The manifest records the exact source-language intervals and reference translation for each interval.
 
-- Video: `SubForge-30min-Multilingual-Test.mp4`
-- Audio: `SubForge-30min-Multilingual-Test.wav`
-- Companion manifest: `SubForge-30min-Test-Manifest.txt`
+The test cycles through normal, faster, slower, quieter, and band-limited synthetic speech. It benchmarks the same non-Turbo Large-v3 model included in the iOS IPA (the Turbo v20240930 model is excluded because it is not trained for translation), uses 30-second incremental audio loading, and reports:
+- Overall English-translation word error rate and word match.
+- A separate word match for each source language.
+- Detected languages and the end time of the final recognized subtitle.
+- Subtitle coverage across the complete 30-minute file.
 
-The synthetic audio alternates English, Spanish, French, German, Italian, and Hindi. It includes clean, fast, slow, quiet, muffled, clipped, overlapping, and lightly noisy speech. Because the voices are synthetic, this is a deterministic pipeline and robustness test—not a substitute for evaluating natural human speech.
+The synthetic voices are not a substitute for natural human recordings. This test checks multilingual routing, long-file continuity, timestamps, and dropped-tail regressions; actual accuracy on a physical iPhone still needs a separate test.
 
-For device validation, import the MP4 into SubForge, let the full 30 minutes finish, then inspect:
-- Whether the final subtitle timeline reaches the end of the audio.
-- Whether language changes are recognized and translated to English.
-- Whether progress and the approximate remaining-time estimate continue updating.
-- Whether the blue draft remains visible without forcing rapid scrolling.
+The downloadable video, WAV, reference transcript, manifest, and evaluation output are uploaded as the subforge-30-minute-multilingual-benchmark workflow artifact.

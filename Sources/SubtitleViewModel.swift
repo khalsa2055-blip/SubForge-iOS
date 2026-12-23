@@ -146,55 +146,74 @@ final class SubtitleViewModel: ObservableObject {
                 defer { try? FileManager.default.removeItem(at: audioURL) }
                 try Task.checkCancellation()
 
-                status = "Loading speech model (first use may download it)…"
+                status = "Preparing offline speech model…"
                 progress = 0.08
 
                 let modelDirectory = try modelStorageDirectory()
                 let cachedModelPath = UserDefaults.standard.string(forKey: "SubForge.cachedWhisperModelPath")
-                // A cached base model must not silently override the higher-accuracy small model.
-                let savedModelPath = cachedModelPath?.localizedCaseInsensitiveContains("small") == true
-                    ? cachedModelPath : nil
-                // Let Core ML choose among the CPU, GPU, and Neural Engine.
-                // Keep the multilingual small model to avoid trading away recognition quality.
-                let computeOptions = ModelComputeOptions(
-                    melCompute: .all,
-                    audioEncoderCompute: .all,
-                    textDecoderCompute: .all
-                )
-                let whisper: WhisperKit
 
-                if let savedModelPath,
-                   FileManager.default.fileExists(atPath: savedModelPath) {
-                    whisper = try await WhisperKit(
-                        downloadBase: modelDirectory,
-                        modelFolder: savedModelPath,
-                        tokenizerFolder: modelDirectory,
-                        computeOptions: computeOptions,
-                        download: false
-                    )
-                } else {
-                    // Multilingual small model: prioritize recognition quality over download size.
-                    whisper = try await WhisperKit(
-                        model: "small",
-                        downloadBase: modelDirectory,
-                        tokenizerFolder: modelDirectory,
-                        computeOptions: computeOptions
+                // This candidate is intentionally English-only. Select the
+                // distilled Large-v3 English model from the device support table.
+                let englishModelID = "distil-whisper_distil-large-v3_594MB"
+                let deviceIdentifier = WhisperKit.deviceName()
+                let supportedModels = WhisperKit.recommendedModels().supported
+                let selectedVariant = WhisperModelCache.preferredVariant(
+                    deviceIdentifier: deviceIdentifier,
+                    supportedModels: supportedModels,
+                    preferredModelID: englishModelID,
+                    preferredVariant: englishModelID,
+                    fallbackVariant: "unsupported"
+                )
+                let primaryModelFolder = offlineModelDirectory(
+                    variant: selectedVariant,
+                    cachedModelPath: cachedModelPath
+                )
+                guard let primaryModelFolder else {
+                    throw NSError(
+                        domain: "SubForge",
+                        code: 10,
+                        userInfo: [NSLocalizedDescriptionKey: "This English-only offline build includes Distil-Large-v3. This iPhone is not listed as supporting that model, so it cannot run this device-specific IPA."]
                     )
                 }
+
+                // Use WhisperKit's hardware-aware defaults (Neural Engine on supported
+                // iPhones) instead of forcing every stage to use all compute units.
+                // No model hub or first-run download is used.
+                let computeOptions = ModelComputeOptions()
+                let whisper = try await WhisperKit(
+                    downloadBase: modelDirectory,
+                    modelFolder: primaryModelFolder.path,
+                    tokenizerFolder: primaryModelFolder,
+                    computeOptions: computeOptions,
+                    download: false
+                )
                 try Task.checkCancellation()
+
+                // Preserve quieter speech boundaries without applying a second,
+                // aggressive no-speech cutoff to valid low-volume speech.
+                let usesLargeModel = whisper.modelVariant == .largev3
+                if usesLargeModel {
+                    whisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
+                }
 
                 status = "Listening and writing the transcript…"
                 progress = 0.15
                 var options = DecodingOptions(
-                    task: .translate,
-                    temperatureFallbackCount: 5,
-                    detectLanguage: true,
+                    task: .transcribe,
+                    language: "en",
+                    temperatureFallbackCount: 1,
+                    detectLanguage: false,
                     skipSpecialTokens: true,
                     suppressBlank: true,
+                    // Do not suppress normal vocabulary tokens, including profanity.
+                    suppressTokens: [],
                     compressionRatioThreshold: 2.4,
                     logProbThreshold: -1.0,
                     noSpeechThreshold: 0.6
                 )
+                if usesLargeModel {
+                    options.chunkingStrategy = .vad
+                }
                 let audioAsset = AVURLAsset(url: audioURL)
                 let audioDuration = try await audioAsset.load(.duration).seconds
                 try Task.checkCancellation()
@@ -358,6 +377,26 @@ final class SubtitleViewModel: ObservableObject {
                 status = "Processing failed."
             }
         }
+    }
+
+    private func offlineModelDirectory(variant: String, cachedModelPath: String?) -> URL? {
+        let normalizedVariant = variant.trimmingCharacters(in: .whitespacesAndNewlines)
+        let folderName = (normalizedVariant.hasPrefix("openai_whisper-") ||
+                          normalizedVariant.hasPrefix("distil-whisper_"))
+            ? normalizedVariant
+            : "openai_whisper-" + normalizedVariant
+        let bundled = Bundle.main.bundleURL
+            .appendingPathComponent("Models", isDirectory: true)
+            .appendingPathComponent(folderName, isDirectory: true)
+        if FileManager.default.fileExists(atPath: bundled.path) {
+            return bundled
+        }
+
+        guard let cachedPath = WhisperModelCache.path(matching: cachedModelPath, variant: variant) else {
+            return nil
+        }
+        let cached = URL(fileURLWithPath: cachedPath, isDirectory: true)
+        return FileManager.default.fileExists(atPath: cached.path) ? cached : nil
     }
 
     private func modelStorageDirectory() throws -> URL {

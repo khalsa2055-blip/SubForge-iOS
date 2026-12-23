@@ -7,14 +7,22 @@ on:
       - '.github/workflows/whisper-reference-test.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'project.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: subforge-ios-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4

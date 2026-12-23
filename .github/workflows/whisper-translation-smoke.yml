@@ -1,0 +1,126 @@
+name: English Transcription Speed and Verbatim Smoke
+
+on:
+  push:
+    branches:
+      - candidate/medium-model-accuracy
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Tools/WhisperEval/Sources/**'
+      - '.github/workflows/whisper-translation-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  english:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain and install fixture tools
+        run: |
+          xcodebuild -version
+          swift --version
+          brew install ffmpeg espeak-ng
+
+      - name: Cache previous full Large-v3 baseline
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
+          key: subforge-whisperkit-large-v3-947mb-english-baseline-v1
+
+      - name: Cache English Distil-Large-v3 candidate
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-distil-whisper_distil-large-v3_594MB
+          key: subforge-whisperkit-distil-large-v3-594mb-english-v1
+
+      - name: Generate English speech fixture with unfiltered vocabulary
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          espeak-ng -v en-us -s 145 -w output/english-source.wav \
+            "This is an English speech test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find. Damn it, what the hell is going on? This is shit, and I do not give a fuck."
+          cat > output/english-reference.txt <<'EOF'
+          This is an English speech test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find. Damn it, what the hell is going on? This is shit, and I do not give a fuck.
+          EOF
+          actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/english-source.wav)"
+          echo "English fixture duration: $actual_duration seconds"
+          awk -v d="$actual_duration" 'BEGIN { exit !(d >= 20 && d <= 90) }'
+
+      - name: Benchmark previous full Large-v3 with app-equivalent English settings
+        working-directory: Tools/WhisperEval
+        run: |
+          set -euo pipefail
+          swift run -c release WhisperEval \
+            ../../output/english-source.wav \
+            ../../output/english-reference.txt \
+            ../../output/full-large-v3-english-results \
+            fixed_english \
+            large-v3_947MB \
+            en
+
+      - name: Benchmark English Distil-Large-v3 candidate with app-equivalent settings
+        working-directory: Tools/WhisperEval
+        run: |
+          set -euo pipefail
+          swift run -c release WhisperEval \
+            ../../output/english-source.wav \
+            ../../output/english-reference.txt \
+            ../../output/distil-large-v3-english-results \
+            fixed_english \
+            distil-whisper_distil-large-v3_594MB \
+            en
+
+      - name: Compare speed, coverage, and uncensored test words
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          paths = {
+              "Large-v3": Path("output/full-large-v3-english-results/fixed_english_transcribe-metrics.json"),
+              "Distil-Large-v3": Path("output/distil-large-v3-english-results/fixed_english_transcribe-metrics.json"),
+          }
+          reports = {}
+          for model, path in paths.items():
+              if not path.is_file():
+                  raise SystemExit(f"Missing benchmark metrics for {model}: {path}")
+              reports[model] = json.loads(path.read_text())
+
+          baseline = reports["Large-v3"]["transcriptionSeconds"]
+          candidate = reports["Distil-Large-v3"]["transcriptionSeconds"]
+          speedup = baseline / max(candidate, 0.001)
+          print(f"FULL LARGE-V3 TRANSCRIPTION: {baseline:.2f} seconds")
+          print(f"DISTIL-LARGE-V3 TRANSCRIPTION: {candidate:.2f} seconds")
+          print(f"MEASURED RUNNER SPEEDUP: {speedup:.2f}x")
+          for model, report in reports.items():
+              print(
+                  f"{model}: word match={report['wordMatchPercent']:.2f}%, "
+                  f"coverage={report['subtitleCoveragePercent']:.2f}%, "
+                  f"real-time factor={report['realTimeFactor']:.2f}x"
+              )
+              hypothesis_path = (
+                  Path("output/full-large-v3-english-results/fixed_english_transcribe-hypothesis.txt")
+                  if model == "Large-v3"
+                  else Path("output/distil-large-v3-english-results/fixed_english_transcribe-hypothesis.txt")
+              )
+              text = hypothesis_path.read_text().lower()
+              print(f"{model} spoken-word probe:")
+              for word in ("damn", "hell", "shit", "fuck"):
+                  print(f"  {word}: {'present' if word in text else 'not recognized'}")
+          PY
+
+      - name: Upload English model comparison and transcripts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: subforge-english-speed-verbatim-comparison
+          path: output/**
+          if-no-files-found: warn
+          retention-days: 30

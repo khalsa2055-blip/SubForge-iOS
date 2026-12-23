@@ -1,6 +1,12 @@
 import AVFoundation
+import Darwin
 import Foundation
 import WhisperKit
+
+func diagnostic(_ message: String) {
+    fputs(message + "\n", stdout)
+    fflush(stdout)
+}
 
 struct ModeMetrics: Codable {
     let mode: String
@@ -162,6 +168,338 @@ func editCounts(reference: [String], hypothesis: [String]) -> EditCounts {
     return counts
 }
 
+
+struct MultilingualFixtureManifest: Decodable {
+    struct Language: Decodable {
+        let code: String
+        let name: String
+    }
+    struct Clip: Decodable {
+        let language: String
+        let language_name: String
+        let audio_file: String
+        let english_reference: String
+    }
+    let languages: [Language]
+    let segments: [Clip]
+}
+
+struct LanguageSmokeMetric: Codable {
+    let mode: String
+    let sourceLanguage: String
+    let languageName: String
+    let detectedLanguages: [String]
+    let detectedSourceLanguage: Bool
+    let audioDurationSeconds: Double
+    let lastSegmentEndSeconds: Double
+    let rawLastSegmentEndSeconds: Double
+    let timestampOutOfRangeSegments: Int
+    let subtitleCoveragePercent: Double
+    let referenceWords: Int
+    let recognizedWords: Int
+    let substitutions: Int
+    let deletions: Int
+    let insertions: Int
+    let wordErrorRatePercent: Double
+    let wordMatchPercent: Double
+    let segmentCount: Int
+    let acceptedSegmentCount: Int
+    let modelLoadSeconds: Double
+    let transcriptionSeconds: Double
+    let totalProcessingSeconds: Double
+    let realTimeFactor: Double
+}
+
+struct MultilingualOverallMetric: Codable {
+    let referenceWords: Int
+    let substitutions: Int
+    let deletions: Int
+    let insertions: Int
+    let wordErrorRatePercent: Double
+    let wordMatchPercent: Double
+}
+
+struct MultilingualSmokeReport: Codable {
+    let model: String
+    let task: String
+    let languageCount: Int
+    let evaluationPasses: Int
+    let totalAudioDurationSeconds: Double
+    let totalModelLoadSeconds: Double
+    let autoTranscriptionSeconds: Double
+    let pinnedTranscriptionSeconds: Double
+    let totalTranscriptionSeconds: Double
+    let totalProcessingSeconds: Double
+    let aggregateRealTimeFactor: Double
+    let overall: MultilingualOverallMetric
+    let pinnedOverall: MultilingualOverallMetric
+    let languages: [LanguageSmokeMetric]
+}
+
+func overallMetric(for rows: [LanguageSmokeMetric]) -> MultilingualOverallMetric {
+    let referenceWords = rows.reduce(0) { $0 + $1.referenceWords }
+    let substitutions = rows.reduce(0) { $0 + $1.substitutions }
+    let deletions = rows.reduce(0) { $0 + $1.deletions }
+    let insertions = rows.reduce(0) { $0 + $1.insertions }
+    let errors = substitutions + deletions + insertions
+    let wordErrorRate = 100.0 * Double(errors) / Double(max(1, referenceWords))
+    return MultilingualOverallMetric(
+        referenceWords: referenceWords,
+        substitutions: substitutions,
+        deletions: deletions,
+        insertions: insertions,
+        wordErrorRatePercent: wordErrorRate,
+        wordMatchPercent: max(0.0, 100.0 - wordErrorRate)
+    )
+}
+
+func runMultilingualAuto(
+    manifestURL: URL,
+    outputDirectory: URL,
+    modelCacheDirectory: URL,
+    computeOptions: ModelComputeOptions,
+    requestedModel: String
+) async throws {
+    let manifestData = try Data(contentsOf: manifestURL)
+    let manifest = try JSONDecoder().decode(MultilingualFixtureManifest.self, from: manifestData)
+    let environment = ProcessInfo.processInfo.environment
+    let requestedLanguages = Set((environment["SUBFORGE_EVAL_LANGUAGES"] ?? "")
+        .split(separator: ",")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        .filter { !$0.isEmpty })
+    let selectedClips = manifest.segments.filter {
+        requestedLanguages.isEmpty || requestedLanguages.contains($0.language.lowercased())
+    }
+    let selectedModes = (environment["SUBFORGE_EVAL_MODES"] ?? "auto,pinned")
+        .split(separator: ",")
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        .filter { $0 == "auto" || $0 == "pinned" }
+    let fallbackCount = min(5, max(0, Int(environment["SUBFORGE_EVAL_TEMPERATURE_FALLBACK_COUNT"] ?? "") ?? 5))
+    guard !selectedClips.isEmpty, !selectedModes.isEmpty else {
+        throw NSError(domain: "WhisperEval", code: 11, userInfo: [
+            NSLocalizedDescriptionKey: "No selected language clips or evaluation modes were provided."
+        ])
+    }
+
+    diagnostic("EVALUATION LANGUAGES: " + selectedClips.map(\.language).joined(separator: ", "))
+    diagnostic("EVALUATION MODES: " + selectedModes.joined(separator: ", "))
+    diagnostic("TEMPERATURE FALLBACK COUNT: \(fallbackCount)")
+
+    var languageMetrics: [LanguageSmokeMetric] = []
+    var totalAudioDuration = 0.0
+    var totalModelLoad = 0.0
+    var autoTranscription = 0.0
+    var pinnedTranscription = 0.0
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+
+    #if arch(arm64)
+    diagnostic("BENCHMARK ARCHITECTURE: arm64")
+    #elseif arch(x86_64)
+    diagnostic("BENCHMARK ARCHITECTURE: x86_64")
+    #else
+    diagnostic("BENCHMARK ARCHITECTURE: unknown")
+    #endif
+    diagnostic("MODEL CACHE DIRECTORY: \(modelCacheDirectory.path)")
+    diagnostic("MODEL CACHE EXISTS: \(FileManager.default.fileExists(atPath: modelCacheDirectory.path))")
+
+    for clip in selectedClips {
+        // Keep one loaded engine for the two A/B passes on this clip, then release it
+        // before moving to the next independent source language.
+        diagnostic("MODEL INIT START: \(clip.language)")
+        let modelLoadStartedAt = Date()
+        let clipWhisper = try await WhisperKit(
+            model: requestedModel,
+            downloadBase: modelCacheDirectory,
+            tokenizerFolder: modelCacheDirectory,
+            computeOptions: computeOptions
+        )
+        diagnostic("MODEL INIT COMPLETE: \(clip.language)")
+        diagnostic("MODEL LOAD START: \(clip.language)")
+        try await clipWhisper.loadModels()
+        diagnostic("MODEL LOAD COMPLETE: \(clip.language)")
+        let modelLoadSeconds = Date().timeIntervalSince(modelLoadStartedAt)
+        totalModelLoad += modelLoadSeconds
+
+        let usesLargeModel = clipWhisper.modelVariant == .largev3
+        if usesLargeModel {
+            clipWhisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
+        }
+
+        let audioURL = manifestURL.deletingLastPathComponent().appendingPathComponent(clip.audio_file)
+        guard FileManager.default.fileExists(atPath: audioURL.path) else {
+            throw NSError(domain: "WhisperEval", code: 12, userInfo: [
+                NSLocalizedDescriptionKey: "Missing audio fixture for \(clip.language): \(clip.audio_file)"
+            ])
+        }
+
+        let asset = AVURLAsset(url: audioURL)
+        let audioDuration = try await asset.load(.duration).seconds
+        guard audioDuration.isFinite, audioDuration > 0 else {
+            throw NSError(domain: "WhisperEval", code: 13, userInfo: [
+                NSLocalizedDescriptionKey: "Invalid audio duration for \(clip.language)."
+            ])
+        }
+        totalAudioDuration += audioDuration
+        let expectedCode = clip.language == "jp" ? "ja" : clip.language
+
+        for mode in selectedModes {
+            let isPinned = mode == "pinned"
+            let modeLabel = isPinned ? "PINNED" : "AUTO"
+            diagnostic("TRANSCRIPTION START \(modeLabel): \(clip.language)")
+            var options = DecodingOptions(
+                task: .translate,
+                language: isPinned ? expectedCode : nil,
+                temperatureFallbackCount: fallbackCount,
+                detectLanguage: !isPinned,
+                skipSpecialTokens: true,
+                suppressBlank: true,
+                compressionRatioThreshold: 2.4,
+                logProbThreshold: -1.0,
+                noSpeechThreshold: 0.6
+            )
+            options.wordTimestamps = true
+            if usesLargeModel {
+                options.chunkingStrategy = .vad
+            }
+
+            let startedAt = Date()
+            let results = try await clipWhisper.transcribe(
+                audioPath: audioURL.path,
+                audioInputOptions: AudioInputOptions(audioLoadingMode: .fullFile),
+                decodeOptions: options
+            )
+            let elapsed = Date().timeIntervalSince(startedAt)
+            if isPinned {
+                pinnedTranscription += elapsed
+            } else {
+                autoTranscription += elapsed
+            }
+            diagnostic("TRANSCRIPTION COMPLETE \(modeLabel): \(clip.language) in \(String(format: "%.2f", elapsed)) seconds")
+
+            let orderedSegments = results.flatMap { $0.segments }.sorted { $0.start < $1.start }
+            let segmentDiagnostics = orderedSegments.map { segment -> SegmentDiagnostic in
+                let reason = segmentRejectionReason(segment)
+                return SegmentDiagnostic(
+                    start: Double(segment.start),
+                    end: Double(segment.end),
+                    noSpeechProbability: Double(segment.noSpeechProb),
+                    averageLogProbability: Double(segment.avgLogprob),
+                    compressionRatio: Double(segment.compressionRatio),
+                    text: segment.text,
+                    accepted: reason == nil,
+                    rejectionReason: reason
+                )
+            }
+            let acceptedSegments = orderedSegments.filter { segmentRejectionReason($0) == nil }
+            let hypothesis = acceptedSegments.map(\.text).joined(separator: " ")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let referenceWords = normalizeTokens(clip.english_reference)
+            let hypothesisWords = normalizeTokens(hypothesis)
+            let counts = editCounts(reference: referenceWords, hypothesis: hypothesisWords)
+            let errors = counts.substitutions + counts.deletions + counts.insertions
+            let wordErrorRate = 100.0 * Double(errors) / Double(max(1, referenceWords.count))
+            let totalProcessingSeconds = modelLoadSeconds + elapsed
+            let rawLastEnd = orderedSegments.map { Double($0.end) }.max() ?? 0
+            let inRangeSegments = orderedSegments.filter {
+                Double($0.start) >= -0.25 &&
+                Double($0.start) < audioDuration + 0.25 &&
+                Double($0.end) <= audioDuration + 0.25
+            }
+            let outOfRangeSegmentCount = orderedSegments.count - inRangeSegments.count
+            let lastEnd = inRangeSegments.map { min(Double($0.end), audioDuration) }.max() ?? 0
+            let coverage = min(100.0, max(0.0, lastEnd / audioDuration * 100.0))
+            let detected = Array(Set(results.map(\.language))).sorted()
+            let detectedSource = detected.contains(expectedCode)
+
+            let metric = LanguageSmokeMetric(
+                mode: mode,
+                sourceLanguage: clip.language,
+                languageName: clip.language_name,
+                detectedLanguages: detected,
+                detectedSourceLanguage: detectedSource,
+                audioDurationSeconds: audioDuration,
+                lastSegmentEndSeconds: lastEnd,
+                rawLastSegmentEndSeconds: rawLastEnd,
+                timestampOutOfRangeSegments: outOfRangeSegmentCount,
+                subtitleCoveragePercent: coverage,
+                referenceWords: referenceWords.count,
+                recognizedWords: hypothesisWords.count,
+                substitutions: counts.substitutions,
+                deletions: counts.deletions,
+                insertions: counts.insertions,
+                wordErrorRatePercent: wordErrorRate,
+                wordMatchPercent: max(0.0, 100.0 - wordErrorRate),
+                segmentCount: orderedSegments.count,
+                acceptedSegmentCount: acceptedSegments.count,
+                modelLoadSeconds: modelLoadSeconds,
+                transcriptionSeconds: elapsed,
+                totalProcessingSeconds: totalProcessingSeconds,
+                realTimeFactor: totalProcessingSeconds / max(audioDuration, 0.001)
+            )
+            languageMetrics.append(metric)
+
+            let safeCode = clip.language.filter { $0.isLetter || $0.isNumber }
+            try hypothesis.write(
+                to: outputDirectory.appendingPathComponent("\(mode)-\(safeCode)-hypothesis.txt"),
+                atomically: true,
+                encoding: .utf8
+            )
+            try encoder.encode(segmentDiagnostics).write(
+                to: outputDirectory.appendingPathComponent("\(mode)-\(safeCode)-segments.json"),
+                options: .atomic
+            )
+
+            diagnostic("DETECTED \(modeLabel) \(clip.language): \(detected.joined(separator: ", "))")
+            diagnostic("DETECTED SOURCE LANGUAGE \(modeLabel) \(clip.language): \(detectedSource ? "yes" : "no")")
+            diagnostic("OUT-OF-RANGE TIMESTAMP SEGMENTS \(modeLabel) \(clip.language): \(outOfRangeSegmentCount)")
+            diagnostic(String(format: "RAW LAST SEGMENT END \(modeLabel) \(clip.language): %.2f seconds", rawLastEnd))
+            diagnostic(String(format: "COVERAGE \(modeLabel) \(clip.language): %.2f%%", coverage))
+            diagnostic(String(format: "WORD MATCH \(modeLabel) \(clip.language): %.2f%%", metric.wordMatchPercent))
+            diagnostic(String(format: "TRANSCRIPTION TIME \(modeLabel) \(clip.language): %.2f seconds", elapsed))
+        }
+
+        // Release Core ML components before loading the next unrelated language.
+        await clipWhisper.unloadModels()
+        diagnostic("MODEL UNLOAD COMPLETE: \(clip.language)")
+    }
+
+    let autoMetrics = languageMetrics.filter { $0.mode == "auto" }
+    let pinnedMetrics = languageMetrics.filter { $0.mode == "pinned" }
+    let autoOverall = overallMetric(for: autoMetrics)
+    let pinnedOverall = overallMetric(for: pinnedMetrics)
+    let totalTranscription = autoTranscription + pinnedTranscription
+    let totalProcessing = totalModelLoad + totalTranscription
+    let report = MultilingualSmokeReport(
+        model: requestedModel,
+        task: "translate",
+        languageCount: selectedClips.count,
+        evaluationPasses: selectedModes.count,
+        totalAudioDurationSeconds: totalAudioDuration,
+        totalModelLoadSeconds: totalModelLoad,
+        autoTranscriptionSeconds: autoTranscription,
+        pinnedTranscriptionSeconds: pinnedTranscription,
+        totalTranscriptionSeconds: totalTranscription,
+        totalProcessingSeconds: totalProcessing,
+        aggregateRealTimeFactor: totalProcessing / max(totalAudioDuration * Double(selectedModes.count), 0.001),
+        overall: autoOverall,
+        pinnedOverall: pinnedOverall,
+        languages: languageMetrics
+    )
+    try encoder.encode(report).write(
+        to: outputDirectory.appendingPathComponent("per-language-metrics.json"),
+        options: .atomic
+    )
+    diagnostic("MULTILINGUAL AUTO VS PINNED COMPLETE")
+    diagnostic("LANGUAGE CLIPS: \(selectedClips.count)")
+    diagnostic(String(format: "AUTO OVERALL WORD MATCH: %.2f%%", autoOverall.wordMatchPercent))
+    diagnostic(String(format: "PINNED OVERALL WORD MATCH: %.2f%%", pinnedOverall.wordMatchPercent))
+    diagnostic(String(format: "TOTAL MODEL LOAD: %.2f seconds", report.totalModelLoadSeconds))
+    diagnostic(String(format: "AUTO TRANSCRIPTION TIME: %.2f seconds", autoTranscription))
+    diagnostic(String(format: "PINNED TRANSCRIPTION TIME: %.2f seconds", pinnedTranscription))
+    diagnostic(String(format: "TOTAL END-TO-END TIME: %.2f seconds", report.totalProcessingSeconds))
+    diagnostic(String(format: "AGGREGATE REAL-TIME FACTOR: %.2fx", report.aggregateRealTimeFactor))
+}
 struct TestMode {
     let name: String
     let task: DecodingTask
@@ -176,9 +514,9 @@ struct TestMode {
 @main
 struct WhisperEval {
     static func main() async throws {
-        guard (4...6).contains(CommandLine.arguments.count) else {
+        guard (4...7).contains(CommandLine.arguments.count) else {
             throw NSError(domain: "WhisperEval", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|all] [model]"
+                NSLocalizedDescriptionKey: "Usage: WhisperEval video.mp4 reference.txt output-directory [mode|calibration|fixed_language|fixed_english|all] [model] [source-language]"
             ])
         }
 
@@ -194,7 +532,8 @@ struct WhisperEval {
             audioURL = inputURL
         }
         let requestedMode = CommandLine.arguments.count >= 5 ? CommandLine.arguments[4] : "all"
-        let requestedModel = CommandLine.arguments.count == 6 ? CommandLine.arguments[5] : "small"
+        let requestedModel = CommandLine.arguments.count >= 6 ? CommandLine.arguments[5] : "small"
+        let requestedSourceLanguage = CommandLine.arguments.count == 7 ? CommandLine.arguments[6] : nil
 
         let referenceText = try String(contentsOfFile: referencePath, encoding: .utf8)
         let referenceWords = normalizeTokens(referenceText)
@@ -206,18 +545,56 @@ struct WhisperEval {
             .appendingPathComponent(" .cache".trimmingCharacters(in: .whitespaces) + "/whisperkit-\(requestedModel)", isDirectory: true)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
 
-        print("Loading WhisperKit model \(requestedModel) with all available Core ML compute units…")
-        let computeOptions = ModelComputeOptions(
-            melCompute: .all,
-            audioEncoderCompute: .all,
-            textDecoderCompute: .all
-        )
+        print("Loading WhisperKit model \(requestedModel) with hardware-aware compute defaults…")
+        let computeOptions = ModelComputeOptions()
+
+        if requestedMode == "multilingual_auto" {
+            try await runMultilingualAuto(
+                manifestURL: inputURL,
+                outputDirectory: outputDirectory,
+                modelCacheDirectory: cache,
+                computeOptions: computeOptions,
+                requestedModel: requestedModel
+            )
+            return
+        }
+
         let whisper = try await WhisperKit(
             model: requestedModel,
             downloadBase: cache,
             tokenizerFolder: cache,
             computeOptions: computeOptions
         )
+        try await whisper.loadModels()
+
+        // Match the app's Large-v3 VAD configuration before evaluating its pipeline.
+        if whisper.modelVariant == .largev3 {
+            whisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
+        }
+
+        guard let tokenizer = whisper.tokenizer else {
+            throw NSError(domain: "WhisperEval", code: 8, userInfo: [
+                NSLocalizedDescriptionKey: "WhisperKit did not load its tokenizer."
+            ])
+        }
+        let translateTokenID = tokenizer.convertTokenToId("<|translate|>")
+        let transcribeTokenID = tokenizer.convertTokenToId("<|transcribe|>")
+        let sourceLanguageTokenID = tokenizer.convertTokenToId("<|es|>")
+        print("TOKEN_TRANSLATE_ID: \(translateTokenID.map(String.init) ?? "missing")")
+        print("TOKEN_TRANSCRIBE_ID: \(transcribeTokenID.map(String.init) ?? "missing")")
+        print("TOKEN_SPANISH_ID: \(sourceLanguageTokenID.map(String.init) ?? "missing")")
+        print("SPECIAL_TRANSLATE_ID: \(tokenizer.specialTokens.translateToken)")
+        print("SPECIAL_TRANSCRIBE_ID: \(tokenizer.specialTokens.transcribeToken)")
+        guard let translateTokenID, let transcribeTokenID, let sourceLanguageTokenID,
+              translateTokenID == 50359,
+              transcribeTokenID == 50360,
+              sourceLanguageTokenID == 50262,
+              translateTokenID == tokenizer.specialTokens.translateToken,
+              transcribeTokenID == tokenizer.specialTokens.transcribeToken else {
+            throw NSError(domain: "WhisperEval", code: 9, userInfo: [
+                NSLocalizedDescriptionKey: "The model tokenizer is missing or mis-mapping the <|translate|> special token; WhisperKit may fall back to transcription."
+            ])
+        }
 
         let modes = [
             TestMode(name: "incremental_translate_auto", task: .translate, language: nil, detectLanguage: true, chunkDurationSeconds: 30, maxBufferedChunks: 4),
@@ -237,11 +614,38 @@ struct WhisperEval {
         // Run the same 30-second incremental path used for long videos, but with
         // the larger multilingual model selected by the workflow.
         let calibrationModes: Set<String> = ["incremental_translate_auto"]
-        let selectedModes = modes.filter {
-            requestedMode == "all" ||
-            (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
-            $0.name == requestedMode
+        if requestedMode == "fixed_language" && requestedSourceLanguage == nil {
+            throw NSError(domain: "WhisperEval", code: 7, userInfo: [
+                NSLocalizedDescriptionKey: "fixed_language mode requires a source-language code such as es, fr, ar, or hi."
+            ])
         }
+        // Mirror the app's audio loading policy: full-file for clips up to five minutes,
+        // bounded incremental loading for longer sources.
+        let fixedLanguageMode = TestMode(
+            name: "fixed_language_translate",
+            task: .translate,
+            language: requestedSourceLanguage,
+            detectLanguage: false,
+            chunkDurationSeconds: audioDuration <= 300 ? nil : 30,
+            maxBufferedChunks: audioDuration <= 300 ? 0 : 4
+        )
+        let fixedEnglishMode = TestMode(
+            name: "fixed_english_transcribe",
+            task: .transcribe,
+            language: "en",
+            detectLanguage: false,
+            chunkDurationSeconds: audioDuration <= 300 ? nil : 30,
+            maxBufferedChunks: audioDuration <= 300 ? 0 : 4
+        )
+        let selectedModes = requestedMode == "fixed_language"
+            ? [fixedLanguageMode]
+            : requestedMode == "fixed_english"
+                ? [fixedEnglishMode]
+                : modes.filter {
+                requestedMode == "all" ||
+                (requestedMode == "calibration" && calibrationModes.contains($0.name)) ||
+                $0.name == requestedMode
+            }
         guard !selectedModes.isEmpty else {
             throw NSError(domain: "WhisperEval", code: 6, userInfo: [
                 NSLocalizedDescriptionKey: "Unknown mode '\(requestedMode)'. Choose one of: \(modes.map(\.name).joined(separator: ", ")), or all."
@@ -255,15 +659,30 @@ struct WhisperEval {
             var options = DecodingOptions(
                 task: mode.task,
                 language: mode.language,
-                temperatureFallbackCount: 5,
+                temperatureFallbackCount: mode.task == .transcribe ? 1 : 5,
                 detectLanguage: mode.detectLanguage,
                 skipSpecialTokens: true,
                 suppressBlank: true,
+                suppressTokens: [],
                 compressionRatioThreshold: 2.4,
                 logProbThreshold: -1.0,
                 noSpeechThreshold: 0.6
             )
             options.wordTimestamps = true
+            if whisper.modelVariant == .largev3 {
+                options.chunkingStrategy = .vad
+            }
+
+            // Reproduce the same decoder prefill WhisperKit will use for this mode.
+            let promptInputs = try whisper.textDecoder.prepareDecoderInputs(
+                withPrompt: [tokenizer.specialTokens.startOfTranscriptToken]
+            )
+            let prefilledInputs = try await whisper.textDecoder.prefillDecoderInputs(
+                promptInputs,
+                withOptions: options
+            )
+            print("PREFILL_PROMPT_IDS: \(prefilledInputs.initialPrompt)")
+            print("PREFILL_PROMPT_TOKENS: \(prefilledInputs.initialPrompt.map { tokenizer.convertIdToToken($0) ?? "unknown" })")
 
             let inputOptions = AudioInputOptions(
                 audioLoadingMode: mode.incremental

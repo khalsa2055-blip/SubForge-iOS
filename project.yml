@@ -49,6 +49,7 @@ targets:
     sources:
       - path: Tests
       - path: Sources/SRTDocument.swift
+      - path: Sources/WhisperModelCache.swift
     dependencies:
       - package: WhisperKit
         product: WhisperKit

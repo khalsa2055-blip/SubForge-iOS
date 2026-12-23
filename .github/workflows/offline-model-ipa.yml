@@ -1,0 +1,261 @@
+name: SubForge Offline Model-Bundled IPA
+
+on:
+  push:
+    branches:
+      - candidate/medium-model-accuracy
+    paths:
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'project.yml'
+      - '.github/workflows/offline-model-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Cache offline English model files
+        uses: actions/cache@v4
+        with:
+          path: build/offline-models
+          key: subforge-offline-whisper-models-v4-distil-large-v3-english
+
+      - name: Install model download tool in an isolated environment
+        run: |
+          python3 -m venv build/hf-venv
+          build/hf-venv/bin/python -m pip install --upgrade huggingface_hub
+          echo "$PWD/build/hf-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Download the iOS-compatible English Distil-Large-v3 model and tokenizer
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/offline-models
+
+          DISTIL_MODEL="build/offline-models/distil-whisper_distil-large-v3_594MB"
+
+          if [[ ! -d "$DISTIL_MODEL/AudioEncoder.mlmodelc" ]]; then
+            hf download argmaxinc/whisperkit-coreml \
+              distil-whisper_distil-large-v3_594MB/ \
+              --revision 620fcd08c4e6663fc6400117f53463b7ea7e35db \
+              --local-dir build/offline-models
+          fi
+
+          hf download openai/whisper-large-v3 \
+            tokenizer.json tokenizer_config.json \
+            --local-dir "$DISTIL_MODEL"
+
+          for model in "$DISTIL_MODEL"; do
+            test -d "$model/AudioEncoder.mlmodelc"
+            test -d "$model/MelSpectrogram.mlmodelc"
+            test -d "$model/TextDecoder.mlmodelc"
+            test -s "$model/config.json"
+            test -s "$model/tokenizer.json"
+            test -s "$model/tokenizer_config.json"
+          done
+
+          du -sh "$DISTIL_MODEL"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        run: xcodebuild -resolvePackageDependencies -project SubForge.xcodeproj -scheme SubForge
+
+      - name: Build for iOS device
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SubForge.xcodeproj \
+            -scheme SubForge \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Run unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project SubForge.xcodeproj \
+            -scheme SubForgeTests \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Insert offline models into the app bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/SubForge.app"
+          test -d "$APP_PATH"
+
+          mkdir -p "$APP_PATH/Models"
+          ditto \
+            build/offline-models/distil-whisper_distil-large-v3_594MB \
+            "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB"
+          test -s "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB/tokenizer.json"
+          test -d "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB/AudioEncoder.mlmodelc"
+          test -d "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB/TextDecoder.mlmodelc"
+          test -d "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB/MelSpectrogram.mlmodelc"
+          du -sh "$APP_PATH/Models"
+
+      - name: Package offline IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/SubForge.app build/Payload/
+          (cd build && zip -qr SubForge-offline.ipa Payload)
+          test -s build/SubForge-offline.ipa
+
+          # Verify the actual IPA archive, not just the pre-package app directory.
+          unzip -Z1 build/SubForge-offline.ipa > build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/distil-whisper_distil-large-v3_594MB/tokenizer.json" build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/distil-whisper_distil-large-v3_594MB/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
+          if grep -Fq "Payload/SubForge.app/Models/openai_whisper-base/" build/ipa-contents.txt; then
+            echo "Unexpected Base fallback model found in this iPhone16-family build"
+            exit 1
+          fi
+          ls -lh build/SubForge-offline.ipa
+
+      - name: Split IPA into direct-transfer parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("build/SubForge-offline.ipa")
+          chunk_size = 60 * 1024 * 1024
+          count = 0
+          with source.open("rb") as input_file:
+              while True:
+                  data = input_file.read(chunk_size)
+                  if not data:
+                      break
+                  Path(f"build/ipa-part-{count:02d}").write_bytes(data)
+                  count += 1
+          if count != 9:
+              raise SystemExit(f"Expected 9 transfer parts, got {count}; refusing an incomplete upload")
+          print(f"Split {source.stat().st_size} bytes into {count} parts")
+          PY
+
+      - name: Upload direct-transfer IPA part 00
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-00
+          path: build/ipa-part-00
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 01
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-01
+          path: build/ipa-part-01
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 02
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-02
+          path: build/ipa-part-02
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 03
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-03
+          path: build/ipa-part-03
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 04
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-04
+          path: build/ipa-part-04
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 05
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-05
+          path: build/ipa-part-05
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 06
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-06
+          path: build/ipa-part-06
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 07
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-07
+          path: build/ipa-part-07
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 08
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-08
+          path: build/ipa-part-08
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload standalone English IPA to the existing public Release
+        env:
+          SUBFORGE_RELEASE_TOKEN: ${{ secrets.SUBFORGE_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Prefer the repository's dedicated release token when present.
+          if [[ -n "${SUBFORGE_RELEASE_TOKEN:-}" ]]; then
+            export GH_TOKEN="$SUBFORGE_RELEASE_TOKEN"
+          fi
+          ASSET="SubForge-English-Distil.ipa"
+          cp "build/SubForge-offline.ipa" "build/$ASSET"
+          # Reuse a release that already exists instead of creating a new one;
+          # keep the older Large-v3 asset untouched under its original filename.
+          gh release upload "subforge-offline-14-1" "build/$ASSET" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+          gh release view "subforge-offline-14-1" \
+            --repo "$GITHUB_REPOSITORY" \
+            --json assets \
+            --jq '.assets[] | select(.name == "SubForge-English-Distil.ipa") | .url'
