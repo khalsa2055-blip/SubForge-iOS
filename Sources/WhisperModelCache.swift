@@ -26,7 +26,11 @@ enum WhisperModelCache {
             return nil
         }
 
-        let expectedFolder = "openai_whisper-" + variant.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedVariant = variant.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let expectedFolder = (normalizedVariant.hasPrefix("openai_whisper-") ||
+                              normalizedVariant.hasPrefix("distil-whisper_"))
+            ? normalizedVariant
+            : "openai_whisper-" + normalizedVariant
         let actualFolder = URL(fileURLWithPath: path).lastPathComponent.lowercased()
         return actualFolder == expectedFolder ? path : nil
     }
