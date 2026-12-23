@@ -7,6 +7,7 @@ on:
       - candidate/medium-model-accuracy
     paths:
       - '.github/workflows/whisper-translation-smoke.yml'
+      - 'Tools/WhisperEval/Sources/**'
   workflow_dispatch:
 
 permissions:
