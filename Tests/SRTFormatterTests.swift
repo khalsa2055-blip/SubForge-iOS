@@ -64,6 +64,24 @@ final class SRTFormatterTests: XCTestCase {
         XCTAssertNil(SRTFormatter.segmentRejectionReason(segment))
     }
 
+    func testProfanityIsNotCensoredOrRejected() {
+        let spokenWords = "This is fucked up. What the hell?"
+        let segment = TranscriptionSegment(
+            text: spokenWords,
+            avgLogprob: -0.2,
+            compressionRatio: 1.1,
+            noSpeechProb: 0.01
+        )
+
+        XCTAssertEqual(SRTFormatter.cleanText(spokenWords), spokenWords)
+        XCTAssertNil(SRTFormatter.segmentRejectionReason(segment))
+
+        let srt = SRTFormatter.make(entries: [
+            SubtitleCue(start: 0, end: 2, text: spokenWords)
+        ])
+        XCTAssertTrue(srt.contains(spokenWords))
+    }
+
     func testWhitespaceIsNormalized() {
         XCTAssertEqual(SRTFormatter.cleanText("  Hello   there. \n"), "Hello there.")
     }
