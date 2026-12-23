@@ -1,87 +1,58 @@
-name: Whisper Source-Language Translation Smoke Test
+name: English Transcription Speed and Verbatim Smoke
 
 on:
-  # Run focused model comparisons when this test workflow changes, or manually.
   push:
     branches:
       - candidate/medium-model-accuracy
     paths:
-      - '.github/workflows/whisper-translation-smoke.yml'
+      - 'Sources/**'
+      - 'Tests/**'
       - 'Tools/WhisperEval/Sources/**'
+      - '.github/workflows/whisper-translation-smoke.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  translation:
+  english:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install FFmpeg and multilingual speech synthesizer
-        run: brew install ffmpeg espeak-ng
+      - name: Show toolchain and install fixture tools
+        run: |
+          xcodebuild -version
+          swift --version
+          brew install ffmpeg espeak-ng
 
-      - name: Cache multilingual Large-v3 Turbo baseline model
-        uses: actions/cache@v4
-        with:
-          path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_turbo_632MB
-          key: subforge-whisperkit-large-v3-turbo-632mb-macos15-v1
-
-      - name: Cache iPhone-supported non-Turbo Large-v3 626MB model
-        uses: actions/cache@v4
-        with:
-          path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
-          key: subforge-whisperkit-large-v3-626mb-macos15-v1
-
-      - name: Cache full non-Turbo multilingual Large-v3 model
+      - name: Cache previous full Large-v3 baseline
         uses: actions/cache@v4
         with:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
-          key: subforge-whisperkit-large-v3-947mb-macos15-v1
+          key: subforge-whisperkit-large-v3-947mb-english-baseline-v1
 
-      - name: Generate English and Spanish translation fixtures
+      - name: Cache English Distil-Large-v3 candidate
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-distil-whisper_distil-large-v3_594MB
+          key: subforge-whisperkit-distil-large-v3-594mb-english-v1
+
+      - name: Generate English speech fixture with unfiltered vocabulary
         run: |
           set -euo pipefail
           mkdir -p output
-          espeak-ng -v en-us -s 145 -w output/english-source-raw.wav \
-            "This is an English speech test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find."
-          ffmpeg -hide_banner -loglevel error -y \
-            -i output/english-source-raw.wav -t 40 \
-            -ac 1 -ar 16000 -c:a pcm_s16le output/english-source.wav
+          espeak-ng -v en-us -s 145 -w output/english-source.wav \
+            "This is an English speech test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find. Damn it, what the hell is going on? This is shit, and I do not give a fuck."
           cat > output/english-reference.txt <<'EOF'
-          This is an English speech test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find.
+          This is an English speech test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find. Damn it, what the hell is going on? This is shit, and I do not give a fuck.
           EOF
+          actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/english-source.wav)"
+          echo "English fixture duration: $actual_duration seconds"
+          awk -v d="$actual_duration" 'BEGIN { exit !(d >= 20 && d <= 90) }'
 
-          espeak-ng -v es -s 120 -w output/spanish-source-raw.wav \
-            "Esta es una prueba de traducción de voz para la aplicación de subtítulos. El hablante describe un día normal y un plan sencillo. Por la mañana, el tiempo está despejado y las calles están tranquilas. La gente sale de casa, viaja al trabajo y se reúne con sus amigos. Algunas personas toman el autobús mientras otras caminan o conducen. El tren llega a tiempo y la estación es fácil de encontrar."
-          ffmpeg -hide_banner -loglevel error -y \
-            -i output/spanish-source-raw.wav -t 40 \
-            -ac 1 -ar 16000 -c:a pcm_s16le output/spanish-source.wav
-          cat > output/spanish-reference.txt <<'EOF'
-          This is a voice translation test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find.
-          EOF
-
-          for source in output/english-source.wav output/spanish-source.wav; do
-            actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$source")"
-            echo "$source duration: $actual_duration seconds"
-            awk -v d="$actual_duration" 'BEGIN { exit !(d >= 20 && d <= 40.1) }'
-          done
-
-      - name: Verify tokenizer and baseline Turbo translation on Spanish
-        working-directory: Tools/WhisperEval
-        run: |
-          set -euo pipefail
-          swift run -c release WhisperEval \
-            ../../output/spanish-source.wav \
-            ../../output/spanish-reference.txt \
-            ../../output/tokenizer-check \
-            fixed_language \
-            large-v3-v20240930_turbo_632MB \
-            es
-
-      - name: Evaluate the actual app model on English speech
+      - name: Benchmark previous full Large-v3 with app-equivalent English settings
         working-directory: Tools/WhisperEval
         run: |
           set -euo pipefail
@@ -89,47 +60,67 @@ jobs:
             ../../output/english-source.wav \
             ../../output/english-reference.txt \
             ../../output/full-large-v3-english-results \
-            fixed_language \
+            fixed_english \
             large-v3_947MB \
             en
 
-      - name: Compare iPhone-supported non-Turbo Large-v3 626MB on Spanish
+      - name: Benchmark English Distil-Large-v3 candidate with app-equivalent settings
         working-directory: Tools/WhisperEval
         run: |
           set -euo pipefail
           swift run -c release WhisperEval \
-            ../../output/spanish-source.wav \
-            ../../output/spanish-reference.txt \
-            ../../output/iphone-supported-large-v3-626mb-results \
-            fixed_language \
-            large-v3-v20240930_626MB \
-            es
+            ../../output/english-source.wav \
+            ../../output/english-reference.txt \
+            ../../output/distil-large-v3-english-results \
+            fixed_english \
+            distil-whisper_distil-large-v3_594MB \
+            en
 
-      - name: Compare full non-Turbo Large-v3 on Spanish
-        working-directory: Tools/WhisperEval
+      - name: Compare speed, coverage, and uncensored test words
         run: |
           set -euo pipefail
-          swift run -c release WhisperEval \
-            ../../output/spanish-source.wav \
-            ../../output/spanish-reference.txt \
-            ../../output/full-large-v3-spanish-results \
-            fixed_language \
-            large-v3_947MB \
-            es
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
 
-      - name: Upload language and compact-model diagnostics
+          paths = {
+              "Large-v3": Path("output/full-large-v3-english-results/fixed_english_transcribe-metrics.json"),
+              "Distil-Large-v3": Path("output/distil-large-v3-english-results/fixed_english_transcribe-metrics.json"),
+          }
+          reports = {}
+          for model, path in paths.items():
+              if not path.is_file():
+                  raise SystemExit(f"Missing benchmark metrics for {model}: {path}")
+              reports[model] = json.loads(path.read_text())
+
+          baseline = reports["Large-v3"]["transcriptionSeconds"]
+          candidate = reports["Distil-Large-v3"]["transcriptionSeconds"]
+          speedup = baseline / max(candidate, 0.001)
+          print(f"FULL LARGE-V3 TRANSCRIPTION: {baseline:.2f} seconds")
+          print(f"DISTIL-LARGE-V3 TRANSCRIPTION: {candidate:.2f} seconds")
+          print(f"MEASURED RUNNER SPEEDUP: {speedup:.2f}x")
+          for model, report in reports.items():
+              print(
+                  f"{model}: word match={report['wordMatchPercent']:.2f}%, "
+                  f"coverage={report['subtitleCoveragePercent']:.2f}%, "
+                  f"real-time factor={report['realTimeFactor']:.2f}x"
+              )
+              hypothesis_path = (
+                  Path("output/full-large-v3-english-results/fixed_english_transcribe-hypothesis.txt")
+                  if model == "Large-v3"
+                  else Path("output/distil-large-v3-english-results/fixed_english_transcribe-hypothesis.txt")
+              )
+              text = hypothesis_path.read_text().lower()
+              print(f"{model} spoken-word probe:")
+              for word in ("damn", "hell", "shit", "fuck"):
+                  print(f"  {word}: {'present' if word in text else 'not recognized'}")
+          PY
+
+      - name: Upload English model comparison and transcripts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: subforge-translation-model-size-comparison
-          path: |
-            output/english-source.wav
-            output/english-reference.txt
-            output/spanish-source.wav
-            output/spanish-reference.txt
-            output/tokenizer-check/**
-            output/full-large-v3-english-results/**
-            output/iphone-supported-large-v3-626mb-results/**
-            output/full-large-v3-spanish-results/**
+          name: subforge-english-speed-verbatim-comparison
+          path: output/**
           if-no-files-found: warn
           retention-days: 30
