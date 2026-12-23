@@ -571,6 +571,11 @@ struct WhisperEval {
         )
         try await whisper.loadModels()
 
+        // Match the app's Large-v3 VAD configuration before evaluating its pipeline.
+        if whisper.modelVariant == .largev3 {
+            whisper.voiceActivityDetector = EnergyVAD(energyThreshold: 0.005)
+        }
+
         guard let tokenizer = whisper.tokenizer else {
             throw NSError(domain: "WhisperEval", code: 8, userInfo: [
                 NSLocalizedDescriptionKey: "WhisperKit did not load its tokenizer."
@@ -618,13 +623,15 @@ struct WhisperEval {
                 NSLocalizedDescriptionKey: "fixed_language mode requires a source-language code such as es, fr, ar, or hi."
             ])
         }
+        // Mirror the app's audio loading policy: full-file for clips up to five minutes,
+        // bounded incremental loading for longer sources.
         let fixedLanguageMode = TestMode(
             name: "fixed_language_translate",
             task: .translate,
             language: requestedSourceLanguage,
             detectLanguage: false,
-            chunkDurationSeconds: 30,
-            maxBufferedChunks: 4
+            chunkDurationSeconds: audioDuration <= 300 ? nil : 30,
+            maxBufferedChunks: audioDuration <= 300 ? 0 : 4
         )
         let selectedModes = requestedMode == "fixed_language"
             ? [fixedLanguageMode]
@@ -655,6 +662,9 @@ struct WhisperEval {
                 noSpeechThreshold: 0.6
             )
             options.wordTimestamps = true
+            if whisper.modelVariant == .largev3 {
+                options.chunkingStrategy = .vad
+            }
 
             // Reproduce the same decoder prefill WhisperKit will use for this mode.
             let promptInputs = try whisper.textDecoder.prepareDecoderInputs(
