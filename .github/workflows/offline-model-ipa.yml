@@ -31,7 +31,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/offline-models
-          key: subforge-offline-whisper-models-v2-large-v3-947mb-base
+          key: subforge-offline-whisper-models-v3-large-v3-only
 
       - name: Install model download tool in an isolated environment
         run: |
@@ -46,7 +46,6 @@ jobs:
           mkdir -p build/offline-models
 
           LARGE_MODEL="build/offline-models/openai_whisper-large-v3_947MB"
-          BASE_MODEL="build/offline-models/openai_whisper-base"
 
           if [[ ! -d "$LARGE_MODEL/AudioEncoder.mlmodelc" ]]; then
             hf download argmaxinc/whisperkit-coreml \
@@ -55,21 +54,11 @@ jobs:
               --local-dir build/offline-models
           fi
 
-          if [[ ! -d "$BASE_MODEL/AudioEncoder.mlmodelc" ]]; then
-            hf download argmaxinc/whisperkit-coreml \
-              openai_whisper-base/ \
-              --local-dir build/offline-models
-          fi
-
           hf download openai/whisper-large-v3 \
             tokenizer.json tokenizer_config.json \
             --local-dir "$LARGE_MODEL"
 
-          hf download openai/whisper-base \
-            tokenizer.json tokenizer_config.json \
-            --local-dir "$BASE_MODEL"
-
-          for model in "$LARGE_MODEL" "$BASE_MODEL"; do
+          for model in "$LARGE_MODEL"; do
             test -d "$model/AudioEncoder.mlmodelc"
             test -d "$model/MelSpectrogram.mlmodelc"
             test -d "$model/TextDecoder.mlmodelc"
@@ -78,7 +67,7 @@ jobs:
             test -s "$model/tokenizer_config.json"
           done
 
-          du -sh "$LARGE_MODEL" "$BASE_MODEL"
+          du -sh "$LARGE_MODEL"
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -122,18 +111,10 @@ jobs:
           ditto \
             build/offline-models/openai_whisper-large-v3_947MB \
             "$APP_PATH/Models/openai_whisper-large-v3_947MB"
-          ditto \
-            build/offline-models/openai_whisper-base \
-            "$APP_PATH/Models/openai_whisper-base"
-
           test -s "$APP_PATH/Models/openai_whisper-large-v3_947MB/tokenizer.json"
-          test -s "$APP_PATH/Models/openai_whisper-base/tokenizer.json"
           test -d "$APP_PATH/Models/openai_whisper-large-v3_947MB/AudioEncoder.mlmodelc"
           test -d "$APP_PATH/Models/openai_whisper-large-v3_947MB/TextDecoder.mlmodelc"
           test -d "$APP_PATH/Models/openai_whisper-large-v3_947MB/MelSpectrogram.mlmodelc"
-          test -d "$APP_PATH/Models/openai_whisper-base/AudioEncoder.mlmodelc"
-          test -d "$APP_PATH/Models/openai_whisper-base/TextDecoder.mlmodelc"
-          test -d "$APP_PATH/Models/openai_whisper-base/MelSpectrogram.mlmodelc"
           du -sh "$APP_PATH/Models"
 
       - name: Package offline IPA
@@ -149,8 +130,10 @@ jobs:
           unzip -Z1 build/SubForge-offline.ipa > build/ipa-contents.txt
           grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3_947MB/tokenizer.json" build/ipa-contents.txt
           grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3_947MB/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
-          grep -Fq "Payload/SubForge.app/Models/openai_whisper-base/tokenizer.json" build/ipa-contents.txt
-          grep -Fq "Payload/SubForge.app/Models/openai_whisper-base/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
+          if grep -Fq "Payload/SubForge.app/Models/openai_whisper-base/" build/ipa-contents.txt; then
+            echo "Unexpected Base fallback model found in this iPhone16-family build"
+            exit 1
+          fi
           ls -lh build/SubForge-offline.ipa
 
       - name: Upload offline model-bundled IPA
@@ -171,6 +154,6 @@ jobs:
             "build/SubForge-offline.ipa" \
             --repo "$GITHUB_REPOSITORY" \
             --title "SubForge Offline iOS Candidate #${GITHUB_RUN_NUMBER}" \
-            --notes "Unsigned, model-bundled test candidate. Includes offline multilingual Large-v3 and Base fallback. Experimental: translation accuracy, long-video speed, and installation must be tested on a real iPhone before relying on it." \
+            --notes "Unsigned, model-bundled test candidate. Includes only the offline multilingual non-Turbo Large-v3 model for supported iPhone16-family devices; the Base fallback is intentionally omitted to reduce app size. Experimental: translation accuracy, long-video speed, and installation must be tested on a real iPhone before relying on it." \
             --prerelease \
             --target "$GITHUB_SHA"
