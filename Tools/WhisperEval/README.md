@@ -1,8 +1,8 @@
-# Multilingual Whisper benchmark (quick CI and optional long stress run)
+# WhisperKit transcription evaluator (English speed test and optional multilingual diagnostics)
 
-The ultra-quick CI smoke profile uses eSpeak NG to generate one sentence for every available voice from the supported set: English, Spanish, French, German, Italian, Hindi, Arabic, and Japanese. Hindi punctuation is recognized when splitting the sample, so every language receives the same sentence count. At least five languages must be available, including English. It records actual installed voices and exact clip boundaries in multilingual-manifest.json. The generator also retains its optional 30-minute stress profile.
+The English speed smoke profile uses eSpeak NG to generate English audio with common vocabulary and profanity, then compares full Large-v3 against Distil-Large-v3 using the app's fixed-English transcription mode. Hindi punctuation is recognized when splitting the sample, so every language receives the same sentence count. At least five languages must be available, including English. It records actual installed voices and exact clip boundaries in multilingual-manifest.json. The generator also retains its optional 30-minute stress profile.
 
-The same multilingual translation task, language detection, word timestamps, and 30-second incremental audio loading used by SubForge are benchmarked with the non-Turbo multilingual large-v3_947MB QLoRA model bundled for supported iPhones. This is a compressed full Large-v3 variant, not the v20240930 Turbo model. Turbo is faster but is not trained for translation, so it is unsuitable for this app's English-translation goal. The older 97.15% medium research result is not the accuracy of the shipped iOS model.
+The English-only app path uses Distil-Large-v3 with fixed language `en`, transcription rather than translation, no language-detection pass, one fallback attempt, hardware-aware compute defaults, word timestamps, and 30-second incremental loading for videos longer than five minutes. This is a compressed full Large-v3 variant, not the v20240930 Turbo model. Turbo is faster but is not trained for translation, so it is unsuitable for this app's English-translation goal. The older 97.15% medium research result is not the accuracy of the shipped iOS model.
 
 The report includes a per-language word-match signal for the very short smoke sample; because it uses one sentence per language, it is a translation/detection smoke check, not a stable accuracy benchmark. It checks that subtitle coverage reaches at least 90% of the entire generated test clip, including its final spoken passage, so an early cutoff is not scored as a pass.
 
@@ -23,3 +23,6 @@ python3 analyze_multilingual_metrics.py --manifest output/multilingual-manifest.
 
 ### Current independent-language smoke profile
 The automatic multilingual smoke test uses two sentences per available language in separate WAV files. It creates a fresh WhisperKit instance for each file, mirrors the app's short-video full-file + Large-v3 VAD path, trims leading/trailing synthetic silence, validates subtitle timestamps against each clip duration, and reports model-load and transcription time separately. Its results are synthetic-voice diagnostics only; real speaker and on-device iPhone tests are still required.
+
+
+The English candidate smoke records transcription timing, word-match/coverage metrics, and whether explicit profanity test words are present in the hypothesis. Synthetic TTS timings are useful for same-runner model comparisons only; they are not a promise of identical speed or recognition quality on a physical iPhone.
