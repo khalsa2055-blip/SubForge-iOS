@@ -10,7 +10,7 @@ on:
 
 permissions:
   actions: read
-  contents: read
+  contents: write
 
 jobs:
   split-and-upload:
@@ -131,3 +131,25 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+      - name: Publish standalone English IPA on the existing Release
+        env:
+          SUBFORGE_RELEASE_TOKEN: ${{ secrets.SUBFORGE_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "${SUBFORGE_RELEASE_TOKEN:-}" ]]; then
+            export GH_TOKEN="$SUBFORGE_RELEASE_TOKEN"
+          fi
+          IPA_PATH="$(find downloaded -type f -name 'SubForge-offline.ipa' -print -quit)"
+          test -n "$IPA_PATH"
+          test -s "$IPA_PATH"
+          cp "$IPA_PATH" SubForge-English-Distil.ipa
+          gh release upload subforge-offline-14-1 SubForge-English-Distil.ipa \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber
+          gh release view subforge-offline-14-1 \
+            --repo "$GITHUB_REPOSITORY" \
+            --json assets \
+            --jq '.assets[] | select(.name == "SubForge-English-Distil.ipa") | .url'
