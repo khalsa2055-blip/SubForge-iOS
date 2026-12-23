@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -160,3 +160,17 @@ jobs:
           path: build/SubForge-offline.ipa
           retention-days: 30
           compression-level: 0
+
+      - name: Publish direct offline IPA download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="subforge-offline-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" \
+            "build/SubForge-offline.ipa" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "SubForge Offline iOS Candidate #${GITHUB_RUN_NUMBER}" \
+            --notes "Unsigned, model-bundled test candidate. Includes offline multilingual Large-v3 and Base fallback. Experimental: translation accuracy, long-video speed, and installation must be tested on a real iPhone before relying on it." \
+            --prerelease \
+            --target "$GITHUB_SHA"
