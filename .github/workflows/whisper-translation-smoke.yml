@@ -1,8 +1,12 @@
 name: Whisper Source-Language Translation Smoke Test
 
 on:
-  # Retained for deliberate manual A/B diagnostics only.
-  # The per-language multilingual workflow is the automatic regression test.
+  # Run focused model comparisons when this test workflow changes, or manually.
+  push:
+    branches:
+      - candidate/medium-model-accuracy
+    paths:
+      - '.github/workflows/whisper-translation-smoke.yml'
   workflow_dispatch:
 
 permissions:
@@ -24,16 +28,31 @@ jobs:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_626MB
           key: subforge-whisperkit-large-v3-626mb-macos15-v1
 
-      - name: Cache non-Turbo multilingual Large-v3 model
+      - name: Cache compact non-Turbo Large-v3 model
+        uses: actions/cache@v4
+        with:
+          path: Tools/WhisperEval/.cache/whisperkit-large-v3-v20240930_547MB
+          key: subforge-whisperkit-large-v3-547mb-macos15-v1
+
+      - name: Cache full non-Turbo multilingual Large-v3 model
         uses: actions/cache@v4
         with:
           path: Tools/WhisperEval/.cache/whisperkit-large-v3_947MB
           key: subforge-whisperkit-large-v3-947mb-macos15-v1
 
-      - name: Generate a 40-second Spanish translation fixture
+      - name: Generate English and Spanish translation fixtures
         run: |
           set -euo pipefail
           mkdir -p output
+          espeak-ng -v en-us -s 145 -w output/english-source-raw.wav \
+            "This is an English speech test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find."
+          ffmpeg -hide_banner -loglevel error -y \
+            -i output/english-source-raw.wav -t 40 \
+            -ac 1 -ar 16000 -c:a pcm_s16le output/english-source.wav
+          cat > output/english-reference.txt <<'EOF'
+          This is an English speech test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find.
+          EOF
+
           espeak-ng -v es -s 120 -w output/spanish-source-raw.wav \
             "Esta es una prueba de traducción de voz para la aplicación de subtítulos. El hablante describe un día normal y un plan sencillo. Por la mañana, el tiempo está despejado y las calles están tranquilas. La gente sale de casa, viaja al trabajo y se reúne con sus amigos. Algunas personas toman el autobús mientras otras caminan o conducen. El tren llega a tiempo y la estación es fácil de encontrar."
           ffmpeg -hide_banner -loglevel error -y \
@@ -42,11 +61,14 @@ jobs:
           cat > output/spanish-reference.txt <<'EOF'
           This is a voice translation test for the subtitle application. The speaker describes a normal day and a simple plan. In the morning, the weather is clear and the streets are quiet. People leave home, travel to work, and meet their friends. Some people take the bus while others walk or drive. The train arrives on time and the station is easy to find.
           EOF
-          actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 output/spanish-source.wav)"
-          echo "Spanish sample duration: $actual_duration seconds"
-          awk -v d="$actual_duration" 'BEGIN { exit !(d >= 30 && d <= 40.1) }'
 
-      - name: Verify translation token and translate a known Spanish source
+          for source in output/english-source.wav output/spanish-source.wav; do
+            actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$source")"
+            echo "$source duration: $actual_duration seconds"
+            awk -v d="$actual_duration" 'BEGIN { exit !(d >= 30 && d <= 40.1) }'
+          done
+
+      - name: Verify tokenizer and baseline Turbo translation on Spanish
         working-directory: Tools/WhisperEval
         run: |
           set -euo pipefail
@@ -58,27 +80,55 @@ jobs:
             large-v3-v20240930_626MB \
             es
 
-      - name: Compare full non-Turbo Large-v3 translation on the same Spanish sample
+      - name: Evaluate the actual app model on English speech
+        working-directory: Tools/WhisperEval
+        run: |
+          set -euo pipefail
+          swift run -c release WhisperEval \
+            ../../output/english-source.wav \
+            ../../output/english-reference.txt \
+            ../../output/full-large-v3-english-results \
+            fixed_language \
+            large-v3_947MB \
+            en
+
+      - name: Compare compact non-Turbo Large-v3 547MB on Spanish
         working-directory: Tools/WhisperEval
         run: |
           set -euo pipefail
           swift run -c release WhisperEval \
             ../../output/spanish-source.wav \
             ../../output/spanish-reference.txt \
-            ../../output/full-large-v3-results \
+            ../../output/compact-large-v3-547mb-results \
+            fixed_language \
+            large-v3-v20240930_547MB \
+            es
+
+      - name: Compare full non-Turbo Large-v3 on Spanish
+        working-directory: Tools/WhisperEval
+        run: |
+          set -euo pipefail
+          swift run -c release WhisperEval \
+            ../../output/spanish-source.wav \
+            ../../output/spanish-reference.txt \
+            ../../output/full-large-v3-spanish-results \
             fixed_language \
             large-v3_947MB \
             es
 
-      - name: Upload language-translation diagnostic
+      - name: Upload language and compact-model diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: subforge-translation-smoke-diagnostic
+          name: subforge-translation-model-size-comparison
           path: |
+            output/english-source.wav
+            output/english-reference.txt
             output/spanish-source.wav
             output/spanish-reference.txt
             output/tokenizer-check/**
-            output/full-large-v3-results/**
+            output/full-large-v3-english-results/**
+            output/compact-large-v3-547mb-results/**
+            output/full-large-v3-spanish-results/**
           if-no-files-found: warn
           retention-days: 30
