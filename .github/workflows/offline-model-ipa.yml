@@ -136,17 +136,112 @@ jobs:
           fi
           ls -lh build/SubForge-offline.ipa
 
-      - name: Upload offline model-bundled IPA
+      - name: Split IPA into direct-transfer parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("build/SubForge-offline.ipa")
+          chunk_size = 60 * 1024 * 1024
+          count = 0
+          with source.open("rb") as input_file:
+              while True:
+                  data = input_file.read(chunk_size)
+                  if not data:
+                      break
+                  Path(f"build/ipa-part-{count:02d}").write_bytes(data)
+                  count += 1
+          if count != 9:
+              raise SystemExit(f"Expected 9 transfer parts, got {count}; refusing an incomplete upload")
+          print(f"Split {source.stat().st_size} bytes into {count} parts")
+          PY
+
+      - name: Upload direct-transfer IPA part 00
         uses: actions/upload-artifact@v4
         with:
-          name: SubForge-Offline-IPA
-          path: build/SubForge-offline.ipa
-          retention-days: 30
+          name: SubForge-IPA-Part-00
+          path: build/ipa-part-00
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 01
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-01
+          path: build/ipa-part-01
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 02
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-02
+          path: build/ipa-part-02
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 03
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-03
+          path: build/ipa-part-03
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 04
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-04
+          path: build/ipa-part-04
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 05
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-05
+          path: build/ipa-part-05
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 06
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-06
+          path: build/ipa-part-06
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 07
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-07
+          path: build/ipa-part-07
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 08
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-08
+          path: build/ipa-part-08
+          if-no-files-found: error
+          retention-days: 7
           compression-level: 0
 
       - name: Publish direct offline IPA download
+        if: ${{ secrets.SUBFORGE_RELEASE_TOKEN != '' }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.SUBFORGE_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
           TAG="subforge-offline-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
@@ -157,3 +252,8 @@ jobs:
             --notes "Unsigned, model-bundled test candidate. Includes only the offline English-only Distil-Large-v3 model for supported iPhone families. It is expected to be faster than full Large-v3, but actual speed and subtitle accuracy must be tested on a real iPhone. No lexical profanity or blocked-word suppression is configured." \
             --prerelease \
             --target "$GITHUB_SHA"
+
+      - name: Explain skipped direct GitHub Release publishing
+        if: ${{ secrets.SUBFORGE_RELEASE_TOKEN == '' }}
+        run: |
+          echo "::warning::GitHub Release asset publishing is unavailable with the current Actions token (HTTP 403). Add a repository secret named SUBFORGE_RELEASE_TOKEN with Contents: Read and write to publish the standalone IPA directly on the Releases page."
