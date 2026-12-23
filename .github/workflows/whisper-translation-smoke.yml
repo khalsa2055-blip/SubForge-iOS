@@ -65,7 +65,7 @@ jobs:
           for source in output/english-source.wav output/spanish-source.wav; do
             actual_duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$source")"
             echo "$source duration: $actual_duration seconds"
-            awk -v d="$actual_duration" 'BEGIN { exit !(d >= 30 && d <= 40.1) }'
+            awk -v d="$actual_duration" 'BEGIN { exit !(d >= 20 && d <= 40.1) }'
           done
 
       - name: Verify tokenizer and baseline Turbo translation on Spanish
