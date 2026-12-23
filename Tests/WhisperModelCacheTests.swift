@@ -1,44 +1,44 @@
 import XCTest
 
 final class WhisperModelCacheTests: XCTestCase {
-    func testPrefersNonTurboLargeV3WhenTheDeviceSupportsIt() {
-        let modelID = "openai_whisper-large-v3_947MB"
+    func testPrefersEnglishDistilLargeV3WhenTheDeviceSupportsIt() {
+        let modelID = "distil-whisper_distil-large-v3_594MB"
         XCTAssertEqual(
             WhisperModelCache.preferredVariant(
                 deviceIdentifier: "iPhone16,1",
                 supportedModels: ["openai_whisper-base", modelID],
                 preferredModelID: modelID,
-                preferredVariant: "large-v3_947MB",
-                fallbackVariant: "base"
+                preferredVariant: "distil-whisper_distil-large-v3_594MB",
+                fallbackVariant: "unsupported"
             ),
-            "large-v3_947MB"
+            "distil-whisper_distil-large-v3_594MB"
         )
     }
 
-    func testUsesBaseOnDevicesThatDoNotSupportNonTurboLargeV3() {
+    func testRejectsEnglishDistilLargeV3OnUnsupportedDevices() {
         XCTAssertEqual(
             WhisperModelCache.preferredVariant(
                 deviceIdentifier: "iPhone13,2",
                 supportedModels: ["openai_whisper-tiny", "openai_whisper-base", "openai_whisper-small"],
-                preferredModelID: "openai_whisper-large-v3_947MB",
-                preferredVariant: "large-v3_947MB",
-                fallbackVariant: "base"
+                preferredModelID: "distil-whisper_distil-large-v3_594MB",
+                preferredVariant: "distil-whisper_distil-large-v3_594MB",
+                fallbackVariant: "unsupported"
             ),
-            "base"
+            "unsupported"
         )
     }
 
-    func testUsesBaseForUnknownDeviceEvenWhenFallbackListContainsNonTurboLargeV3() {
-        let modelID = "openai_whisper-large-v3_947MB"
+    func testRejectsEnglishDistilLargeV3OnUnknownDevices() {
+        let modelID = "distil-whisper_distil-large-v3_594MB"
         XCTAssertEqual(
             WhisperModelCache.preferredVariant(
                 deviceIdentifier: "iPhone20,1",
                 supportedModels: [modelID, "openai_whisper-base"],
                 preferredModelID: modelID,
-                preferredVariant: "large-v3_947MB",
-                fallbackVariant: "base"
+                preferredVariant: "distil-whisper_distil-large-v3_594MB",
+                fallbackVariant: "unsupported"
             ),
-            "base"
+            "unsupported"
         )
     }
 
@@ -75,10 +75,19 @@ final class WhisperModelCacheTests: XCTestCase {
     }
 
 
-    func testMatchesExactOfflineLargeV3Folder() {
-        let path = "/Applications/SubForge.app/Models/openai_whisper-large-v3_947MB"
+    func testRejectsOldLargeV3CachedPathWhenEnglishDistilIsRequired() {
+        XCTAssertNil(
+            WhisperModelCache.path(
+                matching: "/Applications/SubForge.app/Models/openai_whisper-large-v3_947MB",
+                variant: "distil-whisper_distil-large-v3_594MB"
+            )
+        )
+    }
+
+    func testMatchesExactOfflineDistilLargeV3Folder() {
+        let path = "/Applications/SubForge.app/Models/distil-whisper_distil-large-v3_594MB"
         XCTAssertEqual(
-            WhisperModelCache.path(matching: path, variant: "large-v3_947MB"),
+            WhisperModelCache.path(matching: path, variant: "distil-whisper_distil-large-v3_594MB"),
             path
         )
     }
