@@ -239,11 +239,15 @@ jobs:
           compression-level: 0
 
       - name: Publish direct offline IPA download
-        if: ${{ secrets.SUBFORGE_RELEASE_TOKEN != '' }}
         env:
-          GH_TOKEN: ${{ secrets.SUBFORGE_RELEASE_TOKEN }}
+          SUBFORGE_RELEASE_TOKEN: ${{ secrets.SUBFORGE_RELEASE_TOKEN }}
         run: |
           set -euo pipefail
+          if [[ -z "${SUBFORGE_RELEASE_TOKEN:-}" ]]; then
+            echo "::warning::Direct GitHub Release publishing skipped: add repository secret SUBFORGE_RELEASE_TOKEN with Contents: Read and write."
+            exit 0
+          fi
+          export GH_TOKEN="$SUBFORGE_RELEASE_TOKEN"
           TAG="subforge-offline-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           gh release create "$TAG" \
             "build/SubForge-offline.ipa" \
@@ -252,8 +256,3 @@ jobs:
             --notes "Unsigned, model-bundled test candidate. Includes only the offline English-only Distil-Large-v3 model for supported iPhone families. It is expected to be faster than full Large-v3, but actual speed and subtitle accuracy must be tested on a real iPhone. No lexical profanity or blocked-word suppression is configured." \
             --prerelease \
             --target "$GITHUB_SHA"
-
-      - name: Explain skipped direct GitHub Release publishing
-        if: ${{ secrets.SUBFORGE_RELEASE_TOKEN == '' }}
-        run: |
-          echo "::warning::GitHub Release asset publishing is unavailable with the current Actions token (HTTP 403). Add a repository secret named SUBFORGE_RELEASE_TOKEN with Contents: Read and write to publish the standalone IPA directly on the Releases page."
