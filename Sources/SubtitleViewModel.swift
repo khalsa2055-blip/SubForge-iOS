@@ -176,7 +176,7 @@ final class SubtitleViewModel: ObservableObject {
                     throw NSError(
                         domain: "SubForge",
                         code: 10,
-                        userInfo: [NSLocalizedDescriptionKey: "The required offline speech model is missing. Reinstall the offline model-bundled IPA."]
+                        userInfo: [NSLocalizedDescriptionKey: "This offline build includes Large-v3 only. This iPhone is not listed as supporting that model, so it cannot run this device-specific IPA."]
                     )
                 }
 
