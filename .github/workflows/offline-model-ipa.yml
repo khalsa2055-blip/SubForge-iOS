@@ -27,11 +27,11 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Cache offline multilingual model files
+      - name: Cache offline English model files
         uses: actions/cache@v4
         with:
           path: build/offline-models
-          key: subforge-offline-whisper-models-v3-large-v3-only
+          key: subforge-offline-whisper-models-v4-distil-large-v3-english
 
       - name: Install model download tool in an isolated environment
         run: |
@@ -39,26 +39,26 @@ jobs:
           build/hf-venv/bin/python -m pip install --upgrade huggingface_hub
           echo "$PWD/build/hf-venv/bin" >> "$GITHUB_PATH"
 
-      - name: Download iOS-compatible multilingual models and tokenizers
+      - name: Download the iOS-compatible English Distil-Large-v3 model and tokenizer
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build/offline-models
 
-          LARGE_MODEL="build/offline-models/openai_whisper-large-v3_947MB"
+          DISTIL_MODEL="build/offline-models/distil-whisper_distil-large-v3_594MB"
 
-          if [[ ! -d "$LARGE_MODEL/AudioEncoder.mlmodelc" ]]; then
+          if [[ ! -d "$DISTIL_MODEL/AudioEncoder.mlmodelc" ]]; then
             hf download argmaxinc/whisperkit-coreml \
-              openai_whisper-large-v3_947MB/ \
-              --revision 07d0e82cc69d752399786c96849affe3a23b477a \
+              distil-whisper_distil-large-v3_594MB/ \
+              --revision 620fcd08c4e6663fc6400117f53463b7ea7e35db \
               --local-dir build/offline-models
           fi
 
           hf download openai/whisper-large-v3 \
             tokenizer.json tokenizer_config.json \
-            --local-dir "$LARGE_MODEL"
+            --local-dir "$DISTIL_MODEL"
 
-          for model in "$LARGE_MODEL"; do
+          for model in "$DISTIL_MODEL"; do
             test -d "$model/AudioEncoder.mlmodelc"
             test -d "$model/MelSpectrogram.mlmodelc"
             test -d "$model/TextDecoder.mlmodelc"
@@ -67,7 +67,7 @@ jobs:
             test -s "$model/tokenizer_config.json"
           done
 
-          du -sh "$LARGE_MODEL"
+          du -sh "$DISTIL_MODEL"
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -109,12 +109,12 @@ jobs:
 
           mkdir -p "$APP_PATH/Models"
           ditto \
-            build/offline-models/openai_whisper-large-v3_947MB \
-            "$APP_PATH/Models/openai_whisper-large-v3_947MB"
-          test -s "$APP_PATH/Models/openai_whisper-large-v3_947MB/tokenizer.json"
-          test -d "$APP_PATH/Models/openai_whisper-large-v3_947MB/AudioEncoder.mlmodelc"
-          test -d "$APP_PATH/Models/openai_whisper-large-v3_947MB/TextDecoder.mlmodelc"
-          test -d "$APP_PATH/Models/openai_whisper-large-v3_947MB/MelSpectrogram.mlmodelc"
+            build/offline-models/distil-whisper_distil-large-v3_594MB \
+            "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB"
+          test -s "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB/tokenizer.json"
+          test -d "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB/AudioEncoder.mlmodelc"
+          test -d "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB/TextDecoder.mlmodelc"
+          test -d "$APP_PATH/Models/distil-whisper_distil-large-v3_594MB/MelSpectrogram.mlmodelc"
           du -sh "$APP_PATH/Models"
 
       - name: Package offline IPA
@@ -128,8 +128,8 @@ jobs:
 
           # Verify the actual IPA archive, not just the pre-package app directory.
           unzip -Z1 build/SubForge-offline.ipa > build/ipa-contents.txt
-          grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3_947MB/tokenizer.json" build/ipa-contents.txt
-          grep -Fq "Payload/SubForge.app/Models/openai_whisper-large-v3_947MB/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/distil-whisper_distil-large-v3_594MB/tokenizer.json" build/ipa-contents.txt
+          grep -Fq "Payload/SubForge.app/Models/distil-whisper_distil-large-v3_594MB/AudioEncoder.mlmodelc/metadata.json" build/ipa-contents.txt
           if grep -Fq "Payload/SubForge.app/Models/openai_whisper-base/" build/ipa-contents.txt; then
             echo "Unexpected Base fallback model found in this iPhone16-family build"
             exit 1
@@ -154,6 +154,6 @@ jobs:
             "build/SubForge-offline.ipa" \
             --repo "$GITHUB_REPOSITORY" \
             --title "SubForge Offline iOS Candidate #${GITHUB_RUN_NUMBER}" \
-            --notes "Unsigned, model-bundled test candidate. Includes only the offline multilingual non-Turbo Large-v3 model for supported iPhone16-family devices; the Base fallback is intentionally omitted to reduce app size. Experimental: translation accuracy, long-video speed, and installation must be tested on a real iPhone before relying on it." \
+            --notes "Unsigned, model-bundled test candidate. Includes only the offline English-only Distil-Large-v3 model for supported iPhone families. It is expected to be faster than full Large-v3, but actual speed and subtitle accuracy must be tested on a real iPhone. No lexical profanity or blocked-word suppression is configured." \
             --prerelease \
             --target "$GITHUB_SHA"
