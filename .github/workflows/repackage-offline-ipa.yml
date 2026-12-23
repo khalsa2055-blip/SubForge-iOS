@@ -1,0 +1,133 @@
+name: Repackage Existing Offline IPA For Direct Download
+
+on:
+  push:
+    branches:
+      - candidate/medium-model-accuracy
+    paths:
+      - '.github/workflows/repackage-offline-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  split-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download already-built offline IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SubForge-Offline-IPA
+          path: downloaded
+          run-id: 51240365369
+          github-token: ${{ github.token }}
+
+      - name: Verify and split IPA into transfer-safe parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          candidates = list(Path("downloaded").rglob("SubForge-offline.ipa"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected one IPA, found {len(candidates)}")
+          source = candidates[0]
+          size = source.stat().st_size
+          chunk_size = 60 * 1024 * 1024
+          count = 0
+          with source.open("rb") as input_file:
+              while True:
+                  data = input_file.read(chunk_size)
+                  if not data:
+                      break
+                  Path(f"ipa-part-{count:02d}").write_bytes(data)
+                  count += 1
+          if count != 9:
+              raise SystemExit(f"Expected 9 parts for {size} bytes, got {count}")
+          print(f"Verified source IPA: {source} ({size} bytes)")
+          print(f"Created {count} parts of at most {chunk_size} bytes")
+          PY
+
+      - name: Upload direct-transfer IPA part 00
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-00
+          path: ipa-part-00
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 01
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-01
+          path: ipa-part-01
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 02
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-02
+          path: ipa-part-02
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 03
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-03
+          path: ipa-part-03
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 04
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-04
+          path: ipa-part-04
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 05
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-05
+          path: ipa-part-05
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 06
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-06
+          path: ipa-part-06
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 07
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-07
+          path: ipa-part-07
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload direct-transfer IPA part 08
+        uses: actions/upload-artifact@v4
+        with:
+          name: SubForge-IPA-Part-08
+          path: ipa-part-08
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
