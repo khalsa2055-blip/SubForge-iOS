@@ -1,13 +1,12 @@
-name: Whisper Ultra-Quick Multilingual Translation Smoke
+name: Manual multilingual research benchmark
 
 # Generate synthetic audio/video on Linux, then evaluate the exact iOS-bundled
 # WhisperKit model on Apple Silicon macOS. Fixture tools stay on Linux.
 on:
+  # Kept for manual multilingual research only; the app candidate is English-only.
   push:
     branches: [candidate/medium-model-accuracy]
     paths:
-      - 'Sources/**'
-      - 'Tools/WhisperEval/**'
       - '.github/workflows/whisper-reference-test.yml'
   workflow_dispatch:
 
